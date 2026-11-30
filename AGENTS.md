@@ -16,7 +16,8 @@ and also loads the path-scoped detail in `.claude/rules/`; other agents should r
 - Lint (CI `lint` job and `format.yml`): `pnpm lint` (oxlint), `shellcheck $(git ls-files '*.sh' '*.bash') .githooks/pre-commit`, and
   `swift format lint --strict --recursive .` (honours `.swift-format`, which turns `OnlyOneTrailingClosureArgument` off). The one in-code
   exception is the `swift-format-ignore` on the test matrix's `SlotRow` row IDs.
-- `swift build` and `swift test -j 2 --no-parallel` (capped for the 8 GB Mac and matching CI; no third-party packages, so no network; the tests use fakes, temp homes and fake HTTP).
+- `swift build` and `swift test -j 2 --no-parallel` (capped for the 8 GB Mac and matching CI; no third-party packages, so
+  no network; the tests use fakes, temp homes and fake HTTP).
 - `scripts/check.sh` is the local gate: `swift build`, `swift test -j 2 --no-parallel`, a release build of the CLI that proves the debug-only
   `SIDELOAD_TEST_FORCE_SLOT` hook is compiled out, `pnpm test`, `check-secrets --all`. Run it before opening a PR.
   Real-device runs are manual and owner-initiated.
