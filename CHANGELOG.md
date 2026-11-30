@@ -5,6 +5,12 @@ All notable changes to the `sideload` CLI and the menu bar app are documented he
 
 ## [Unreleased]
 
+### Changed
+
+- Development: local Swift test runs are capped like CI's. `scripts/check.sh`, `CLAUDE.md`, `AGENTS.md` and the README now
+  run `swift test -j 2 --no-parallel`, so a local run uses at most two build jobs and no parallel test workers on the 8 GB
+  Mac, the same flags CI uses because parallel runs trip its timing checks. CI is unchanged.
+
 ## [0.10.0] - 2026-11-22
 
 No download source is built in any more. On upgrade, Apollo, Stremio iOS and Stremio tvOS become ordinary entries in

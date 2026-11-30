@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 swift build
 # Keep the Swift test log outside the repo too, so a failure can be inspected after the run.
 SWIFT_TEST_LOG="${TMPDIR:-/tmp}/sideload-swift-test.log"
-if ! swift test 2>&1 | tee "$SWIFT_TEST_LOG"; then
+if ! swift test -j 2 --no-parallel 2>&1 | tee "$SWIFT_TEST_LOG"; then
   echo "check.sh: swift test failed; full output in $SWIFT_TEST_LOG" >&2
   exit 1
 fi

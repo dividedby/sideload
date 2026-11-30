@@ -65,7 +65,7 @@ Accounts). Node and pnpm are needed only for the secrets hook and its test.
 pnpm install          # no dependencies; enables the pre-commit secrets hook
 swift build           # SideloadCore + sideload + SideloadMenu
 .build/debug/sideload doctor   # or: swift run sideload doctor
-swift test            # Swift Testing suite
+swift test -j 2 --no-parallel   # Swift Testing suite (capped; add --filter <Suite> for the touched tests)
 scripts/check.sh      # local gate: swift build + test, release build (debug-only hook check), pnpm test (secrets suite), check-secrets --all
 ```
 
