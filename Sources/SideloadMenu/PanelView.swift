@@ -30,10 +30,14 @@ struct PanelView: View {
         .padding(14)
         .frame(width: 360)
         // The window-style panel signals "opened" by becoming key; `onAppear` covers the first showing.
-        .onAppear { model.reload() }
+        .onAppear {
+            model.reload()
+            model.refreshLoginItem()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) {
             _ in
             model.reload()
+            model.refreshLoginItem()
         }
     }
 

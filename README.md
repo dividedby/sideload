@@ -150,6 +150,14 @@ asked. If Xcode's wording isn't recognised the failure is a plain `PROVISION_FAI
 in a terminal does the same. After the first install, trust the developer on the device (Settings › General › VPN & Device
 Management). First run on 2026-11-01: the iPad, then Stremio and Apollo on it (spike S6). On a fresh Mac, Add app… also needs `bundleIdPrefix` and `approvedSources` in `config.json`.
 
+**Open at login** is a switch above the footer buttons. Flipping it registers (or removes) the app as a login item with macOS
+(`SMAppService`), so the ring is there after a restart. It is the owner's click like every menu action, and nothing runs
+until you flip it. macOS shows a "background item added" notice the first time and may ask you to allow it: the row then says
+"Allow sideload in System Settings > General > Login Items & Extensions to finish." with an "Open Login Items settings" button.
+The app remembers your choice, and if it is on but macOS no longer has the registration at launch (a rebuilt ad-hoc signed copy
+put in place by `scripts/install-local.sh` can lose it) the app registers again once. With the choice off it never removes a login
+item you added by hand in System Settings. After `scripts/install-local.sh`, flip the switch on once. Not yet run on a real Mac.
+
 The live check is one read-only `devicectl device info apps` per visible device, at launch, on Check status now, and on a panel
 open only when the last attempt is 5 minutes old; it takes no lock and writes nothing (`docs/design.md` section 12). When a device
 cannot be read (locked, offline, timed out) the card says so once and the rows show the ledger's record. The only network the

@@ -21,6 +21,9 @@ final class MenuModel {
     private(set) var panel: MenuPanel = .loading
     private(set) var doctor: DoctorState = .idle
     private(set) var actionState: MenuActionState = .idle
+    /// The "Open at login" row; nil when the model has no login item (tests, a build that has none).
+    private(set) var loginToggle: LoginItemToggle?
+    private let loginItem: MenuLoginItem?
 
     let services: Services
     private(set) var loadTask: Task<Void, Never>?
@@ -65,13 +68,35 @@ final class MenuModel {
 
     init(
         services: Services = .live(), steps: MenuActionSteps = MenuActionSteps(),
+        loginItem: MenuLoginItem? = nil,
         readLocal: @escaping @Sendable (Services) async -> MenuLoader.Local = { services in
             await Task.detached { MenuLoader.loadLocal(services) }.value
         }
     ) {
         self.services = services
         self.steps = steps
+        self.loginItem = loginItem
+        loginToggle = loginItem?.toggle()
         self.readLocal = readLocal
+    }
+
+    /// At launch: puts back a login item the owner chose (`MenuLoginItem.reconcileAtLaunch`).
+    func reconcileLoginItem() {
+        guard let loginItem else { return }
+        loginToggle = loginItem.reconcileAtLaunch()
+    }
+
+    /// The owner flips "Open at login".
+    func setOpenAtLogin(_ on: Bool) {
+        guard let loginItem else { return }
+        loginToggle = loginItem.set(on)
+    }
+
+    /// Reads macOS's state again when the panel opens (the owner may have allowed or removed the item in System Settings),
+    /// keeping the last error until the next change.
+    func refreshLoginItem() {
+        guard let loginItem else { return }
+        loginToggle = loginItem.toggle(error: loginToggle?.error)
     }
 
     /// Takes the number of a local read about to start (start order, not finish order, says which read is newer).
