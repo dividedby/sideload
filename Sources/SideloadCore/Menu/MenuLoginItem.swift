@@ -25,8 +25,9 @@ public protocol LoginItemChoiceStore {
 
 /// What the panel's "Open at login" row shows.
 public struct LoginItemToggle: Equatable, Sendable {
-    /// The switch position: macOS has the app registered (allowed or waiting for approval). It follows macOS, not the saved
-    /// choice, so a login item the owner added by hand in System Settings shows as on too.
+    /// The switch position: macOS has the app registered (allowed or waiting for approval). It follows what
+    /// `SMAppService.mainApp.status` reports, not the saved choice. Whether that status covers an item added by hand with "+"
+    /// in System Settings is unverified.
     public var isOn: Bool
     /// The switch can be flipped (not while macOS cannot find the app).
     public var isEnabled: Bool
@@ -92,8 +93,8 @@ public struct MenuLoginItem {
     }
 
     /// At launch: when the owner chose "on" and macOS no longer has the app registered, register it once. It never
-    /// unregisters: with the choice off (or never made) it does nothing, so a login item the owner set up by hand in System
-    /// Settings stays. A pending approval is left to the owner (registering again would not grant it), and one failed attempt
+    /// unregisters: with the choice off (or never made) it does nothing, so it never removes a login item the owner
+    /// set up in System Settings. A pending approval is left to the owner (registering again would not grant it), and one failed attempt
     /// is shown, not retried until the next launch.
     public func reconcileAtLaunch() -> LoginItemToggle {
         guard store.wantsOpenAtLogin else { return toggle() }

@@ -64,11 +64,15 @@ struct MenuLoginItemTests {
         #expect(toggle.error == nil)
     }
 
-    @Test("turning it on registers once and remembers the choice")
-    func turnOn() {
-        let (login, service, choice) = item(.notRegistered)
+    @Test(
+        "turning it on registers once when nothing is registered, and never again when it already is; the choice is saved",
+        arguments: [
+            (LoginItemStatus.notRegistered, ["register"]), (.requiresApproval, []), (.enabled, []),
+        ])
+    func turnOn(status: LoginItemStatus, calls: [String]) {
+        let (login, service, choice) = item(status)
         let toggle = login.set(true)
-        #expect(service.calls == ["register"])
+        #expect(service.calls == calls)
         #expect(choice.wantsOpenAtLogin)
         #expect(toggle.isOn && toggle.error == nil)
     }
