@@ -721,7 +721,7 @@ struct MenuUpdatesReadTests {
         releaseJSON(
             tag: "v1.15.11_\(version)",
             assets: apolloDecoys(version: version) + [
-                ReleaseAsset(name: "Apollo-Reborn-\(version)-GLASS-NOEXTENSIONS.ipa")
+                ReleaseAsset(name: "Apollo-Reborn-\(version)-NOEXTENSIONS.ipa")
             ])
     }
 

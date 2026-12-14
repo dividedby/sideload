@@ -7,6 +7,11 @@ import Testing
 // `downloadPath` with `{versionKey}`, and `requireBuild`. The fixtures are the documents the built-in Apollo and Stremio
 // resolvers were checked with (PR1 ran them through both and required the same ResolvedAsset or error code); they now run
 // through the migrated `customSources` entries. Offline.
+//
+// Apollo Reborn 4.2.1 (2026-12-14) renamed its IPAs and the default Apollo pin moved from `-GLASS-NOEXTENSIONS` to
+// `-NOEXTENSIONS`. The Apollo fixtures and recorded outcomes below are the fc6df80 behaviour, so they run against a frozen
+// copy of the pin that migration shipped in 0.10.0 (`fc6df80ApolloAsset`), not against the current default; the current
+// default is covered by `ApolloSelectionTests` (FetchSourceTests.swift) and the shape check below.
 
 private let digestA = String(repeating: "ab", count: 32)
 
@@ -35,7 +40,28 @@ private func loaded(_ entry: [String: JSONValue]) throws -> FetchSource {
     return try #require(registry.fetchSources.first { $0.app == "myapp" })
 }
 
-/// The source the one-time migration gives `app` (the former built-in source).
+/// The Apollo pin of the 0.10.0 migration, frozen: what the code-defined resolver at fc6df80 matched.
+private let fc6df80ApolloAsset = "Apollo-Reborn-{version}-GLASS-NOEXTENSIONS.ipa"
+
+/// The Apollo source as it was at fc6df80: the migrated entry's shape with the frozen pin.
+private func apolloAtFc6df80() throws -> FetchSource {
+    try loaded(apolloEntry(asset: fc6df80ApolloAsset))
+}
+
+/// The asset list those fixtures were recorded with (the GLASS names), dSYMs first.
+private func fc6df80ApolloDecoys(version: String = "3.9.0") -> [ReleaseAsset] {
+    [
+        ReleaseAsset(name: "Apollo-Reborn-\(version)-dSYMs.zip"),
+        ReleaseAsset(name: "Apollo-Reborn-\(version)-NOEXTENSIONS.ipa"),
+        ReleaseAsset(name: "Apollo-Reborn-\(version)-GLASSICONS-NOEXTENSIONS.ipa"),
+        ReleaseAsset(name: "Apollo-Reborn-\(version)-GLASS.ipa"),
+        ReleaseAsset(name: "apollo-reborn_\(version)_iphoneos-arm.deb"),
+        ReleaseAsset(name: "Apollo-Reborn-\(version)-GLASS-NOEXTENSIONS.ipa.sig"),
+        ReleaseAsset(name: "apollo-Reborn-\(version)-GLASS-NOEXTENSIONS.ipa"),
+    ]
+}
+
+/// The source the one-time migration gives `app` (the current default definition).
 private func builtIn(_ app: String) throws -> FetchSource {
     try #require(FetchCatalog.sources.first { $0.app == app })
 }
@@ -54,10 +80,12 @@ private struct Doc: Sendable, CustomTestStringConvertible {
 // MARK: the migrated shapes
 
 /// The entries design section 1.2 migrates the built-ins to (without `app` and `addedAt`).
-private func apolloEntry() -> [String: JSONValue] {
+private func apolloEntry(asset: String = "Apollo-Reborn-{version}-NOEXTENSIONS.ipa") -> [String:
+    JSONValue]
+{
     [
         "app": "myapp", "kind": "githubRelease", "repo": "Apollo-Reborn/Apollo-Reborn",
-        "asset": "Apollo-Reborn-{version}-GLASS-NOEXTENSIONS.ipa", "tagRule": "underscoreSuffix",
+        "asset": .string(asset), "tagRule": "underscoreSuffix",
         "metadataHosts": ["api.github.com"],
         "downloadHosts": [
             "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com",
@@ -88,11 +116,11 @@ private let apolloDocs: [Doc] = {
         name: apolloName, size: 4321, digest: "sha256:" + digestA.uppercased())
     var docs: [Doc] = [
         Doc(
-            "exact asset among decoys", releaseJSON(assets: apolloDecoys() + [exact])),
-        Doc("exact asset first", releaseJSON(assets: [exact] + apolloDecoys())),
+            "exact asset among decoys", releaseJSON(assets: fc6df80ApolloDecoys() + [exact])),
+        Doc("exact asset first", releaseJSON(assets: [exact] + fc6df80ApolloDecoys())),
         Doc(
             "exact asset last, reversed",
-            releaseJSON(assets: Array((apolloDecoys() + [exact]).reversed()))),
+            releaseJSON(assets: Array((fc6df80ApolloDecoys() + [exact]).reversed()))),
         Doc(
             "a beta version after the underscore",
             releaseJSON(
@@ -120,7 +148,7 @@ private let apolloDocs: [Doc] = {
             "size over the limit",
             releaseJSON(assets: [ReleaseAsset(name: apolloName, size: 3 << 30)])),
     ]
-    docs += apolloDecoys().map {
+    docs += fc6df80ApolloDecoys().map {
         Doc("decoy alone: \($0.name)", releaseJSON(assets: [$0]))
     }
     for tag in [
@@ -425,7 +453,7 @@ private struct MigratedEntryFixtureTests {
     /// Every fixture, on every source: exactly what the code-defined resolvers answered at fc6df80 (`recordedOutcomes`,
     /// `app|index|label|outcome`, recorded by running PR1's equivalence fixtures on that commit), all ResolvedAsset fields or
     /// the error code. The label is checked too, so a reordered fixture cannot match another's outcome.
-    private func check(_ key: String, _ app: String, _ docs: [Doc]) throws {
+    private func check(_ key: String, _ source: FetchSource, _ docs: [Doc]) throws {
         let recorded = recordedOutcomes.split(separator: "\n").map(String.init)
             .filter { $0.hasPrefix(key + "|") }
             .map {
@@ -433,7 +461,6 @@ private struct MigratedEntryFixtureTests {
                     String.init)
             }
         #expect(recorded.count == docs.count)
-        let source = try builtIn(app)
         for (index, doc) in docs.enumerated() where index < recorded.count {
             #expect(recorded[index][1] == "\(index)" && recorded[index][2] == doc.label)
             #expect(
@@ -443,17 +470,17 @@ private struct MigratedEntryFixtureTests {
     }
 
     @Test("Apollo: every fixture gives the recorded asset or error")
-    func apollo() throws { try check("apollo", "apollo", apolloDocs) }
+    func apollo() throws { try check("apollo", try apolloAtFc6df80(), apolloDocs) }
 
     @Test("Stremio iOS: every fixture gives the recorded asset or error")
-    func stremioIOS() throws { try check("ios", "stremio-ios", stremioDocs) }
+    func stremioIOS() throws { try check("ios", try builtIn("stremio-ios"), stremioDocs) }
 
     @Test("Stremio tvOS: every fixture gives the recorded asset or error")
-    func stremioTVOS() throws { try check("tvos", "stremio-tvos", stremioDocs) }
+    func stremioTVOS() throws { try check("tvos", try builtIn("stremio-tvos"), stremioDocs) }
 
     @Test("the fixtures reach both outcomes, so the checks above are not one-sided")
     func fixturesAreNotVacuous() throws {
-        let apollo = try builtIn("apollo")
+        let apollo = try apolloAtFc6df80()
         #expect(apolloDocs.contains { !isRefused(outcome(apollo, $0.json)) })
         #expect(apolloDocs.contains { isRefused(outcome(apollo, $0.json)) })
         let tvos = try builtIn("stremio-tvos")
@@ -475,7 +502,7 @@ private struct MigratedEntryFixtureTests {
     @Test("Apollo's version key, file name, URL, digest, size and build are what they were")
     func apolloValues() throws {
         let doc = Doc("x", apolloDocs[0].json)
-        guard case .resolved(let a) = outcome(try builtIn("apollo"), doc.json) else {
+        guard case .resolved(let a) = outcome(try apolloAtFc6df80(), doc.json) else {
             Issue.record("refused")
             return
         }
@@ -522,15 +549,14 @@ struct TemplatePinDifferenceTests {
         let url =
             "https://github.com/apollo-reborn/apollo-reborn/releases/download/v1.15.11_3.9.0/\(apolloName)"
         let json = releaseJSON(assets: [ReleaseAsset(name: apolloName, url: url)])
-        #expect(!isRefused(outcome(try builtIn("apollo"), json)))
-        #expect(!isRefused(outcome(try loaded(apolloEntry()), json)))
+        #expect(!isRefused(outcome(try apolloAtFc6df80(), json)))
         // Another repository, another tag and another file name are still refused.
         for other in [
             "https://github.com/evil/apollo-reborn/releases/download/v1.15.11_3.9.0/\(apolloName)",
             "https://github.com/apollo-reborn/apollo-reborn/releases/download/v9_3.9.0/\(apolloName)",
         ] {
             let doc = releaseJSON(assets: [ReleaseAsset(name: apolloName, url: other)])
-            #expect(isRefused(outcome(try builtIn("apollo"), doc)), "\(other)")
+            #expect(isRefused(outcome(try apolloAtFc6df80(), doc)), "\(other)")
         }
     }
 
@@ -539,12 +565,12 @@ struct TemplatePinDifferenceTests {
     @Test("an expanded asset name over 64 characters is refused")
     func longName() throws {
         let version = String(repeating: "9", count: 40)
-        let name = "Apollo-Reborn-\(version)-GLASS-NOEXTENSIONS.ipa"
+        let name = "Apollo-Reborn-\(version)-NOEXTENSIONS.ipa"
         let json = releaseJSON(tag: "v1_\(version)", assets: [ReleaseAsset(name: name)])
         #expect(outcome(try loaded(apolloEntry()), json) == .refused("SOURCE_NOT_ALLOWED"))
         #expect(outcome(try builtIn("apollo"), json) == .refused("SOURCE_NOT_ALLOWED"))
         let fits = String(repeating: "9", count: 27)
-        let ok = "Apollo-Reborn-\(fits)-GLASS-NOEXTENSIONS.ipa"
+        let ok = "Apollo-Reborn-\(fits)-NOEXTENSIONS.ipa"
         let accepted = releaseJSON(tag: "v1_\(fits)", assets: [ReleaseAsset(name: ok)])
         #expect(!isRefused(outcome(try builtIn("apollo"), accepted)))
     }

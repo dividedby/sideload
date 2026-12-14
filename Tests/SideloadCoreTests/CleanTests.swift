@@ -676,7 +676,7 @@ struct CleanPrunedEntryTests {
                 "approval carries over for the same SHA-256")
             #expect(
                 FileManager.default.fileExists(
-                    atPath: folder + "/Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa"))
+                    atPath: folder + "/Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa"))
         }
     }
 }

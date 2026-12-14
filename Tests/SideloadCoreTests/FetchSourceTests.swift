@@ -21,10 +21,10 @@ private func failure(_ body: () throws -> Any) -> String? {
 
 @Suite("fetch: Apollo Reborn selection")
 struct ApolloSelectionTests {
-    @Test("picks the exact GLASS-NOEXTENSIONS asset and no look-alike, whatever the order")
+    @Test("picks the exact -NOEXTENSIONS asset and no look-alike, whatever the order")
     func exactName() throws {
         let exact = ReleaseAsset(
-            name: "Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa", size: 4321,
+            name: "Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa", size: 4321,
             digest: "sha256:" + digestA.uppercased())
         for assets in [
             apolloDecoys() + [exact], [exact] + apolloDecoys(),
@@ -33,10 +33,10 @@ struct ApolloSelectionTests {
             let asset = try resolveApollo(releaseJSON(assets: assets))
             #expect(asset.app == "apollo")
             #expect(asset.version == "3.9.0")
-            #expect(asset.fileName == "Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa")
+            #expect(asset.fileName == "Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa")
             #expect(
                 asset.url.absoluteString
-                    == "https://github.com/Apollo-Reborn/Apollo-Reborn/releases/download/v1.15.11_3.9.0/Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa"
+                    == "https://github.com/Apollo-Reborn/Apollo-Reborn/releases/download/v1.15.11_3.9.0/Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa"
             )
             #expect(asset.upstreamDigest == digestA, "lowercased hex, prefix dropped")
             #expect(asset.size == 4321)
@@ -44,6 +44,26 @@ struct ApolloSelectionTests {
                 asset.build == nil && asset.minOS == nil,
                 "Apollo declares neither a build nor a minimum OS")
         }
+    }
+
+    // Apollo Reborn 4.2.1 (2026-12-14) renamed the former GLASS builds: two IPAs instead of six, plus dSYMs and two .debs.
+    @Test(
+        "a 4.2.1 release resolves to the -NOEXTENSIONS IPA; 4.2.0's -GLASS-NOEXTENSIONS name is no longer the pin"
+    )
+    func release421() throws {
+        let release = [
+            "Apollo-Reborn-4.2.1.ipa", "Apollo-Reborn-4.2.1-NOEXTENSIONS.ipa",
+            "Apollo-Reborn-4.2.1-dSYMs.zip", "com.apollo.reborn_4.2.1_iphoneos-arm.deb",
+            "com.apollo.reborn_4.2.1_iphoneos-arm64_rootless.deb",
+        ].map { ReleaseAsset(name: $0, digest: "sha256:" + digestA) }
+        let asset = try resolveApollo(releaseJSON(tag: "v1.15.11_4.2.1", assets: release))
+        #expect(asset.version == "4.2.1")
+        #expect(asset.fileName == "Apollo-Reborn-4.2.1-NOEXTENSIONS.ipa")
+
+        let old = releaseJSON(
+            tag: "v1.15.11_4.2.0",
+            assets: [ReleaseAsset(name: "Apollo-Reborn-4.2.0-GLASS-NOEXTENSIONS.ipa")])
+        #expect(failure { try resolveApollo(old) } == "SOURCE_NOT_ALLOWED")
     }
 
     @Test("each decoy alone is refused", arguments: apolloDecoys().map(\.name))
@@ -56,12 +76,12 @@ struct ApolloSelectionTests {
     func versionFromTag() throws {
         let json = releaseJSON(
             tag: "v2.0_4.1.0-beta2",
-            assets: [ReleaseAsset(name: "Apollo-Reborn-4.1.0-beta2-GLASS-NOEXTENSIONS.ipa")])
+            assets: [ReleaseAsset(name: "Apollo-Reborn-4.1.0-beta2-NOEXTENSIONS.ipa")])
         #expect(try resolveApollo(json).version == "4.1.0-beta2")
         // The asset must carry that version, not the x part.
         let wrong = releaseJSON(
             tag: "v2.0_4.1.0",
-            assets: [ReleaseAsset(name: "Apollo-Reborn-2.0-GLASS-NOEXTENSIONS.ipa")])
+            assets: [ReleaseAsset(name: "Apollo-Reborn-2.0-NOEXTENSIONS.ipa")])
         #expect(failure { try resolveApollo(wrong) } == "SOURCE_NOT_ALLOWED")
     }
 
@@ -75,7 +95,7 @@ struct ApolloSelectionTests {
             tag: tag,
             assets: [
                 ReleaseAsset(
-                    name: "Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa",
+                    name: "Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa",
                     url: "https://github.com/Apollo-Reborn/Apollo-Reborn/releases/download/\(tag)/x"
                 )
             ])
@@ -92,7 +112,7 @@ struct ApolloSelectionTests {
         ] as [String?])
     func badDigest(digest: String?) {
         let json = releaseJSON(assets: [
-            ReleaseAsset(name: "Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa", digest: digest)
+            ReleaseAsset(name: "Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa", digest: digest)
         ])
         #expect(failure { try resolveApollo(json) } == "UPSTREAM_DIGEST_MISSING")
     }
@@ -101,7 +121,7 @@ struct ApolloSelectionTests {
         "two assets with the exact name, a draft, a half-uploaded asset and a foreign URL are refused"
     )
     func otherRefusals() {
-        let name = "Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa"
+        let name = "Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa"
         #expect(
             failure {
                 try resolveApollo(
@@ -135,7 +155,7 @@ struct ApolloSelectionTests {
         "invalid JSON and a missing size are SOURCE_INVALID; an oversized declared file is DOWNLOAD_TOO_LARGE"
     )
     func shape() {
-        let name = "Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa"
+        let name = "Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa"
         #expect(failure { try resolveApollo(Data("not json".utf8)) } == "SOURCE_INVALID")
         #expect(
             failure { try resolveApollo(releaseJSON(assets: [ReleaseAsset(name: name, size: 0)])) }

@@ -25,7 +25,7 @@ enum SampleApp: String {
     var executable: String { self == .apollo ? "Apollo" : "Stremio" }
     var version: String { self == .apollo ? "3.9.0" : "1.9.6b142" }
     var ipaName: String {
-        self == .apollo ? "Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa" : "stremio.ipa"
+        self == .apollo ? "Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa" : "stremio.ipa"
     }
     var deviceAlias: String { self == .stremioTVOS ? "appletv" : "iphone" }
     var seed: String { self == .stremioTVOS ? "2" : "1" }
