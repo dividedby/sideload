@@ -561,18 +561,20 @@ struct TemplatePinDifferenceTests {
     }
 
     // Intentional difference 2: fc6df80's resolver had no cap on the expanded name; the template's result must be a safe token
-    // (at most 64 characters), so a version over 27 characters is refused.
+    // (at most 64 characters), so with the current pin a version over 33 characters is refused.
     @Test("an expanded asset name over 64 characters is refused")
     func longName() throws {
-        let version = String(repeating: "9", count: 40)
-        let name = "Apollo-Reborn-\(version)-NOEXTENSIONS.ipa"
-        let json = releaseJSON(tag: "v1_\(version)", assets: [ReleaseAsset(name: name)])
-        #expect(outcome(try loaded(apolloEntry()), json) == .refused("SOURCE_NOT_ALLOWED"))
-        #expect(outcome(try builtIn("apollo"), json) == .refused("SOURCE_NOT_ALLOWED"))
-        let fits = String(repeating: "9", count: 27)
-        let ok = "Apollo-Reborn-\(fits)-NOEXTENSIONS.ipa"
-        let accepted = releaseJSON(tag: "v1_\(fits)", assets: [ReleaseAsset(name: ok)])
-        #expect(!isRefused(outcome(try builtIn("apollo"), accepted)))
+        for source in [try loaded(apolloEntry()), try builtIn("apollo")] {
+            for (length, accepted) in [(33, true), (34, false)] {
+                let version = String(repeating: "9", count: length)
+                let name = "Apollo-Reborn-\(version)-NOEXTENSIONS.ipa"
+                #expect(
+                    (name.count <= 64) == accepted, "the fixture straddles the 64-character cap")
+                let json = releaseJSON(tag: "v1_\(version)", assets: [ReleaseAsset(name: name)])
+                #expect(
+                    isRefused(outcome(source, json)) != accepted, "version of \(length) characters")
+            }
+        }
     }
 }
 

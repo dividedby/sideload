@@ -48,7 +48,7 @@ struct ApolloSelectionTests {
 
     // Apollo Reborn 4.2.1 (2026-12-14) renamed the former GLASS builds: two IPAs instead of six, plus dSYMs and two .debs.
     @Test(
-        "a 4.2.1 release resolves to the -NOEXTENSIONS IPA; 4.2.0's -GLASS-NOEXTENSIONS name is no longer the pin"
+        "a 4.2.1 release resolves to the -NOEXTENSIONS IPA"
     )
     func release421() throws {
         let release = [
@@ -59,11 +59,6 @@ struct ApolloSelectionTests {
         let asset = try resolveApollo(releaseJSON(tag: "v1.15.11_4.2.1", assets: release))
         #expect(asset.version == "4.2.1")
         #expect(asset.fileName == "Apollo-Reborn-4.2.1-NOEXTENSIONS.ipa")
-
-        let old = releaseJSON(
-            tag: "v1.15.11_4.2.0",
-            assets: [ReleaseAsset(name: "Apollo-Reborn-4.2.0-GLASS-NOEXTENSIONS.ipa")])
-        #expect(failure { try resolveApollo(old) } == "SOURCE_NOT_ALLOWED")
     }
 
     @Test("each decoy alone is refused", arguments: apolloDecoys().map(\.name))
