@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Weekly full run on main: every slot-walk seed and a cold build with no cache, so a stale incremental build can't hide a break.
+  # Sunday 08:17 UTC (02:17 CST, 03:17 CDT).
+  schedule:
+    - cron: "17 8 * * 0"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,6 +19,33 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Decides whether the Swift job has anything to build. No `paths` filter on the pull_request trigger: a workflow that never
+  # starts never reports, and ci-ok must always report. A failed diff fails this job (fail closed), so ci-ok fails instead of
+  # skipping the tests. Push, schedule and dispatch runs always build.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The diff against origin/$BASE needs the full history (fetch-depth 0 on every event, as the template does).
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          code=true
+          if [ -n "$BASE" ]; then
+            files=$(git diff --name-only "origin/$BASE...HEAD") # a failed diff fails the step
+            printf '%s\n' "$files"
+            # Docs, Markdown and agent config (.claude/) can't change what Swift builds or tests; nothing in Tests/ reads them.
+            printf '%s\n' "$files" | grep -vE '^docs/|^\.claude/|\.md$' >/dev/null || code=false
+          fi
+          echo "code=$code" >>"$GITHUB_OUTPUT"
+
+  # test and lint stay on every change: they take about 15 s, and `check-secrets --all` should also scan docs.
   test:
     runs-on: ubuntu-latest
     # The suite takes about 15 s; a hung run would otherwise bill up to 6 h.
@@ -43,8 +75,16 @@ jobs:
       - run: git ls-files -z '*.sh' '*.bash' .githooks/pre-commit | xargs -0 shellcheck
 
   swift:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: xcode-27
-    timeout-minutes: 30
+    # Measured cold: build about 3 min, tests about 10 min (the 20-seed slot walk is 7 of them), so 13 to 18 min on a full run
+    # and about 5 on a pull request with a warm cache. 25 leaves headroom for a slow runner without billing a hang for 30.
+    timeout-minutes: 25
+    env:
+      # Pull requests walk 4 of the 20 slot-walk seeds (Tests/SideloadCoreTests/SlotWalkTests.swift); push to main, the weekly
+      # run and manual runs leave it empty, which runs all 20.
+      SIDELOAD_SLOT_WALK_SEEDS: ${{ github.event_name == 'pull_request' && '4' || '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: maxim-lobanov/setup-xcode@v1
@@ -54,14 +94,49 @@ jobs:
         run: |
           xcrun swift-format format --in-place --recursive Sources Tests Package.swift
           git diff --exit-code
+      # Incremental build cache. Only pushes to main save it (below), so pull requests restore main's newest entry and storage
+      # stays one entry per main push that changed Sources, Tests or the manifest (an exact-key hit isn't saved again). Each entry
+      # is about 0.5 GB; past the 10 GB repo limit GitHub evicts the least recently used, which is fine because a pull request
+      # only wants the newest. The weekly run skips it and builds cold. Key: OS, exact Xcode build, manifest, sources; the
+      # restore key drops the sources so a changed file recompiles and the rest is reused.
+      - id: toolchain
+        run: set -o pipefail; id=$(xcodebuild -version | tr -s ' \n' '--'); echo "id=$id" >>"$GITHUB_OUTPUT"
+      - id: cache
+        if: github.event_name != 'schedule'
+        uses: actions/cache/restore@v6
+        with:
+          path: .build
+          key: swift-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ hashFiles('Sources/**', 'Tests/**') }}
+          restore-keys: |
+            swift-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-
+      # A fresh checkout stamps every file with the clone time, which makes swiftc recompile all of them against the restored
+      # build. Stamp each tracked source with a time derived from its blob SHA instead (2000-01-01 plus the first 7 hex digits as
+      # seconds): the same content gets the same mtime on every run, whatever commit or merge brought it in, so an unchanged file
+      # matches the mtime recorded in the cached build and a changed file gets a different one and recompiles. Never wrong, at
+      # worst slow: a stale object is reused only if the content is identical, and a failure here just leaves the clone-time stamps
+      # (a full recompile). UTC on both date and touch so DST can't shift a stamp.
+      - name: Restore source mtimes
+        if: steps.cache.outputs.cache-matched-key != ''
+        continue-on-error: true
+        run: |
+          git -c core.quotePath=false ls-files -s -- Sources Tests Package.swift |
+            while IFS=$' \t' read -r _ sha _ f; do
+              t=$((946684800 + 16#${sha:0:7}))
+              TZ=UTC touch -t "$(TZ=UTC date -r "$t" +%Y%m%d%H%M.%S)" "$f"
+            done
       # Serial: a parallel run starves the small runner enough to trip timing checks.
       - run: swift test -j 2 --no-parallel
+      - if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .build
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # Merge gate: the one CI check the default-branch ruleset requires. Always
   # runs; fails only when a needed job failed or was cancelled (skipped passes).
   ci-ok:
     if: always()
-    needs: [test, lint, swift]
+    needs: [changes, test, lint, swift]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')

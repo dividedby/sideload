@@ -8,12 +8,16 @@ import Testing
 // that land late), random crash points at every durable write, random clock jumps of 0 to 1000 s, and a signed build that
 // comes and goes. After every step the invariants of docs/design.md section 18 are checked against the true state of the
 // simulated device (I1 to I9), and again once everything in flight has landed.
+//
+// All 20 seeds run unless SIDELOAD_SLOT_WALK_SEEDS=<n> (a whole number, 1 or more; at most 20 run) asks for the first n (seeds
+// 1...n, the same walks every time). CI sets 4 on pull requests to keep them fast and leaves it unset on pushes to main and the
+// weekly run, so the full set still runs there. An absent, empty or invalid value means all 20.
 
 @Suite("slot model: random walk with crash injection and late landings")
 struct SlotWalkTests {
     @Test(
         "random sequences of lend, return, remove, install and status (500 steps)",
-        arguments: Array(1...20))
+        arguments: walkSeeds)
     func randomSequences(seed: Int) async throws {
         // At most three walks at a time: the other suites include timing-sensitive process tests that a saturated CPU fails.
         await walkGate.enter()
@@ -227,6 +231,15 @@ private actor WalkGate {
 }
 
 private let walkGate = WalkGate()
+
+/// The seeds to walk: 1...20, or the first `SIDELOAD_SLOT_WALK_SEEDS` of them when that is a whole number of 1 or more.
+private let walkSeeds: [Int] = {
+    let all = 20
+    guard let raw = ProcessInfo.processInfo.environment["SIDELOAD_SLOT_WALK_SEEDS"],
+        let n = Int(raw.trimmingCharacters(in: .whitespaces)), n >= 1
+    else { return Array(1...all) }
+    return Array(1...min(n, all))
+}()
 
 private let crashPoints = [
     "migrate", "lend.settle", "lend.intent", "lend.final", "return.settle", "return.intent",

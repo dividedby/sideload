@@ -355,6 +355,7 @@ Panel states: loading, loaded, with an action card on top that is idle, confirmi
 - `FakeClock`, in-memory or temp-dir filesystem; config tests use a temp `$SIDELOAD_HOME` (modes, atomic write, flock contention with two tasks, home-in-git rejection).
 - `inspect` tests build tiny IPAs at runtime in temp homes: a system Mach-O (`/usr/bin/true`, thinned with `lipo`) re-targeted with `vtool` and signed ad hoc with `codesign`, zipped by the real `ditto`; hostile archives come from a byte-level ZIP writer in the tests (`rawZip`) so names, modes and declared sizes can be anything. They run the real `ditto`, `lipo`, `vtool` and `codesign` through a recording runner; no network, device, keychain or real IPA. The interrupt path is tested in process (registry, a runner that closes it mid-extraction) and against the built binary (`SIDELOAD_TEST_SCRATCH` with `SIDELOAD_TEST_MARKER`, debug builds only; the hook creates its own `mkdtemp` folder and never takes a path).
 - Output tests: single object, redaction parity, exit code. CLI tests drive `run(argv:)` in-process.
+- `SlotWalkTests` (section 18) runs 20 seeds locally and on `main`; `SIDELOAD_SLOT_WALK_SEEDS=<n>` limits it to the first n (seeds 1...n; absent or invalid means 20), which is how pull-request CI keeps to 4 (section 15).
 - Real-device runs stay manual and owner-initiated.
 
 ## 14. Migration and parity checklist
@@ -388,11 +389,13 @@ Parity gate before deleting Node: every row's tests ported and green; for `docto
 
 ## 15. CI policy
 
-macOS runners on a private repo bill at 10x minutes, and Swift needs Xcode 27 (a runner image with it may not exist yet). Policy:
+The repo is public, so macOS runner minutes are free; Swift needs Xcode 27 (a runner image with it may not exist yet). Policy:
 
 - **Linux job (cheap, every PR)**: `pnpm test` (the check-secrets suite) and `node scripts/check-secrets.mjs --all`. Swift Core is not Linux-buildable (Security.framework), so this covers only the secrets tooling.
 - **Local gate is primary**: `swift build`/`swift test`/make-app dry run run on the owner's Mac (a documented `scripts/check.sh`, optionally a pre-push hook).
-- **macOS job: manual or `main`-only**: `workflow_dispatch` plus pushes to `main` that touch `Sources/**`, `Tests/**`, `Package.swift`; skipped for docs; `concurrency` cancels superseded runs; `timeout-minutes: 15`; build-and-test only, no real devices, no keychain, no signing beyond ad-hoc. If the runner image lacks Xcode 27's toolchain, the job is dropped and the local gate stands. Budget check after the first month against the included minutes.
+- **macOS job (`swift`, `xcode-27` runner)**: runs on every pull request, every push to `main`, a weekly schedule (Sunday 08:17 UTC) and `workflow_dispatch`, with `timeout-minutes: 25` and `concurrency` cancelling superseded PR runs. Build-and-test only: no real devices, no keychain, no signing beyond ad-hoc. A `changes` job lists the PR's changed files and the `swift` job skips when every one is under `docs/` or `.claude/` or is a Markdown file (no `paths` filter on the trigger, so `ci-ok` always reports; a failed diff fails closed). `test` and `lint` always run, the secrets scan included. If the runner image ever lacks Xcode 27's toolchain, the job is dropped and the local gate stands.
+- **Slot walk**: pull requests walk 4 of the 20 `SlotWalkTests` seeds (`SIDELOAD_SLOT_WALK_SEEDS=4`; the walk was 411 of the 589 s of a 13 to 18 minute cold run); pushes to `main`, the weekly run and manual runs walk all 20.
+- **Build cache**: a push to `main` saves `.build` (about 0.5 GB; skipped when the exact key already exists). Pull requests and manual runs restore the newest entry for the same OS, Xcode build and manifest and recompile only what changed. A fresh checkout stamps every file with the clone time, so before the build each tracked source's mtime is set from its blob SHA (2000-01-01 plus the first 7 hex digits in seconds): identical content gets an identical mtime on every run, whatever commit or merge brought it in, so `swiftc` reuses an object only when the content is unchanged and recompiles any changed file. Entries pile up one per main push that changes sources; past GitHub's 10 GB repo limit the least recently used are evicted, which costs nothing since a pull request wants only the newest. The weekly run neither restores nor saves, so a stale incremental build can't hide a break.
 
 ## 16. Risks
 
