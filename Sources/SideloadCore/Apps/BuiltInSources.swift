@@ -15,7 +15,7 @@ enum BuiltInSources {
 
     static let apolloRepo = "Apollo-Reborn/Apollo-Reborn"
     static let apolloBundleId = "com.christianselig.Apollo"
-    static let apolloAsset = "Apollo-Reborn-{version}-GLASS-NOEXTENSIONS.ipa"
+    static let apolloAsset = "Apollo-Reborn-{version}-NOEXTENSIONS.ipa"
     static let stremioIndexBase = "https://raw.githubusercontent.com/gorlev/stremio-altstore/main/"
     static let stremioBundleId = "com.stremio.pal"
     static let stremioHost = "dl.strem.io"

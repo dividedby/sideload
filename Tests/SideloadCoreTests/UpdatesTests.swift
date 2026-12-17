@@ -49,7 +49,7 @@ struct VersionOrderTests {
             source("apollo"),
             json: releaseJSON(
                 tag: "v1.15.11_3.9.0",
-                assets: [ReleaseAsset(name: "Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa")]))
+                assets: [ReleaseAsset(name: "Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa")]))
         #expect(
             VersionOrder.parse(apollo.version) == VersionOrder.Parsed(parts: [3, 9, 0], build: nil))
         let stremio = try SourceResolver.resolve(
@@ -313,7 +313,7 @@ private func apolloRelease(_ version: String = "3.10.0") -> Data {
     releaseJSON(
         tag: "v1.15.11_\(version)",
         assets: apolloDecoys(version: version) + [
-            ReleaseAsset(name: "Apollo-Reborn-\(version)-GLASS-NOEXTENSIONS.ipa")
+            ReleaseAsset(name: "Apollo-Reborn-\(version)-NOEXTENSIONS.ipa")
         ])
 }
 
@@ -620,7 +620,7 @@ struct UpdatesCommandTests {
         "a draft, a missing digest and a download URL off the repository are refused like fetch refuses them"
     )
     func resolverRefusals() async throws {
-        let name = "Apollo-Reborn-3.10.0-GLASS-NOEXTENSIONS.ipa"
+        let name = "Apollo-Reborn-3.10.0-NOEXTENSIONS.ipa"
         let cases: [(Data, String)] = [
             (releaseJSON(assets: [ReleaseAsset(name: name)], draft: true), "SOURCE_NOT_ALLOWED"),
             (

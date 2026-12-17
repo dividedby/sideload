@@ -21,6 +21,17 @@ All notable changes to the `sideload` CLI and the menu bar app are documented he
   run `swift test -j 2 --no-parallel`, so a local run uses at most two build jobs and no parallel test workers on the 8 GB
   Mac, the same flags CI uses because parallel runs trip its timing checks. CI is unchanged.
 
+### Fixed
+
+- Apollo Reborn 4.2.1 renamed its IPAs (`Apollo-Reborn-4.2.1.ipa` and `Apollo-Reborn-4.2.1-NOEXTENSIONS.ipa` replace the six
+  earlier files, and the former GLASS builds lost the `GLASS` in their name), so the old pin
+  `Apollo-Reborn-{version}-GLASS-NOEXTENSIONS.ipa` matched nothing and `fetch` and `updates` refused the release with
+  `SOURCE_NOT_ALLOWED`. The default Apollo definition and the `readd` command `source remove` prints now use
+  `Apollo-Reborn-{version}-NOEXTENSIONS.ipa`. An existing config keeps its old pin, because the migration marker stops it from
+  being rewritten: run `sideload source remove --app apollo --yes`, then `sideload source add` again with
+  `--asset 'Apollo-Reborn-{version}-NOEXTENSIONS.ipa'`. On releases up to 4.2.0 the new name picks the non-Glass
+  `-NOEXTENSIONS` build.
+
 ## [0.10.0] - 2026-11-22
 
 No download source is built in any more. On upgrade, Apollo, Stremio iOS and Stremio tvOS become ordinary entries in
