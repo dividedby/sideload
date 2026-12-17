@@ -5,6 +5,17 @@ All notable changes to the `sideload` CLI and the menu bar app are documented he
 
 ## [Unreleased]
 
+### Fixed
+
+- Apollo Reborn 4.2.1 renamed its IPAs (`Apollo-Reborn-4.2.1.ipa` and `Apollo-Reborn-4.2.1-NOEXTENSIONS.ipa` replace the six
+  earlier files, and the former GLASS builds lost the `GLASS` in their name), so the old pin
+  `Apollo-Reborn-{version}-GLASS-NOEXTENSIONS.ipa` matched nothing and `fetch` and `updates` refused the release with
+  `SOURCE_NOT_ALLOWED`. The default Apollo definition and the `readd` command `source remove` prints now use
+  `Apollo-Reborn-{version}-NOEXTENSIONS.ipa`. An existing config keeps its old pin, because the migration marker stops it from
+  being rewritten: run `sideload source remove --app apollo --yes`, then `sideload source add` again with
+  `--asset 'Apollo-Reborn-{version}-NOEXTENSIONS.ipa'`. On releases up to 4.2.0 the new name picks the non-Glass
+  `-NOEXTENSIONS` build.
+
 ### Changed
 
 - Development: local Swift test runs are capped like CI's. `scripts/check.sh`, `CLAUDE.md`, `AGENTS.md` and the README now

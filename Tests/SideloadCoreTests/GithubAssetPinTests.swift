@@ -209,7 +209,7 @@ struct AssetPinConfigTests {
             let mine = try #require(out.data["sources"]?.array?.first { $0["app"] == "myapp" })
             #expect(mine["asset"] == .string(tvosName))
             let builtIn = try #require(out.data["sources"]?.array?.first { $0["app"] == "apollo" })
-            #expect(builtIn["asset"] == "Apollo-Reborn-{version}-GLASS-NOEXTENSIONS.ipa")
+            #expect(builtIn["asset"] == "Apollo-Reborn-{version}-NOEXTENSIONS.ipa")
         }
     }
 }

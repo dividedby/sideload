@@ -8,7 +8,7 @@ import Testing
 // section 8, "Migration"): a pure function at load, persisted by the next config write; the pending warning; the restore
 // through `source add`; and the bundle-ID pins the three now have. Offline: temp homes, fakes and a scripted transport.
 
-private let apolloName = "Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa"
+private let apolloName = "Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa"
 
 /// A pre-upgrade `config.json`: written as the old build wrote it, with no marker and no source entries.
 private func withLegacyHome(
@@ -316,7 +316,7 @@ struct BuiltInRestoreTests {
             let services = fetchServices(paths, http: documents())
             #expect(await source(["remove", "--app", "apollo", "--yes"], services).ok)
             let url = "https://github.com/Apollo-Reborn/Apollo-Reborn"
-            let asset = "Apollo-Reborn-{version}-GLASS-NOEXTENSIONS.ipa"
+            let asset = "Apollo-Reborn-{version}-NOEXTENSIONS.ipa"
             let base = [
                 "add", "--url", url, "--app", "apollo", "--asset", asset, "--tag-rule",
                 "underscoreSuffix",

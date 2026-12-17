@@ -121,16 +121,18 @@ func releaseJSON(
     return try! JSONEncoder().encode(root)
 }
 
-/// The look-alike assets a real release carries, dSYMs first.
+/// The look-alike assets a release carries next to the pinned `-NOEXTENSIONS` IPA, dSYMs first. `-GLASS-NOEXTENSIONS` is the
+/// name 4.2.0 and earlier gave the build that 4.2.1 (2026-12-14) renamed to `-NOEXTENSIONS`.
 func apolloDecoys(version: String = "3.9.0") -> [ReleaseAsset] {
     [
         ReleaseAsset(name: "Apollo-Reborn-\(version)-dSYMs.zip"),
-        ReleaseAsset(name: "Apollo-Reborn-\(version)-NOEXTENSIONS.ipa"),
+        ReleaseAsset(name: "Apollo-Reborn-\(version).ipa"),
+        ReleaseAsset(name: "Apollo-Reborn-\(version)-GLASS-NOEXTENSIONS.ipa"),
         ReleaseAsset(name: "Apollo-Reborn-\(version)-GLASSICONS-NOEXTENSIONS.ipa"),
         ReleaseAsset(name: "Apollo-Reborn-\(version)-GLASS.ipa"),
         ReleaseAsset(name: "apollo-reborn_\(version)_iphoneos-arm.deb"),
-        ReleaseAsset(name: "Apollo-Reborn-\(version)-GLASS-NOEXTENSIONS.ipa.sig"),
-        ReleaseAsset(name: "apollo-Reborn-\(version)-GLASS-NOEXTENSIONS.ipa"),
+        ReleaseAsset(name: "Apollo-Reborn-\(version)-NOEXTENSIONS.ipa.sig"),
+        ReleaseAsset(name: "apollo-Reborn-\(version)-NOEXTENSIONS.ipa"),
     ]
 }
 
@@ -219,7 +221,7 @@ func apolloTransport(
     body: Data? = nil,
     assets: [ReleaseAsset]? = nil, delivery: (@Sendable (DownloadRequest) throws -> Delivery)? = nil
 ) -> FakeFetchTransport {
-    let name = "Apollo-Reborn-\(version)-GLASS-NOEXTENSIONS.ipa"
+    let name = "Apollo-Reborn-\(version)-NOEXTENSIONS.ipa"
     let exact = ReleaseAsset(
         name: name, size: declaredSize ?? ipa.count, digest: "sha256:" + (digest ?? sha256Hex(ipa)))
     let json = releaseJSON(
@@ -314,7 +316,7 @@ final class GatedTransport: HTTPTransport {
 
 /// The Apollo release for `ipa`, delivered in two halves with the gap between them under the test's control.
 func gatedApollo(_ ipa: Data, version: String = "3.9.0") -> GatedTransport {
-    let name = "Apollo-Reborn-\(version)-GLASS-NOEXTENSIONS.ipa"
+    let name = "Apollo-Reborn-\(version)-NOEXTENSIONS.ipa"
     let json = releaseJSON(
         tag: "v1.15.11_\(version)",
         assets: [ReleaseAsset(name: name, size: ipa.count, digest: "sha256:" + sha256Hex(ipa))])

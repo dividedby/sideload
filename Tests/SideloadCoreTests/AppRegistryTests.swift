@@ -81,7 +81,7 @@ struct AppRegistryTests {
             sources[0].kind
                 == .githubRelease(
                     repo: "Apollo-Reborn/Apollo-Reborn",
-                    asset: "Apollo-Reborn-{version}-GLASS-NOEXTENSIONS.ipa",
+                    asset: "Apollo-Reborn-{version}-NOEXTENSIONS.ipa",
                     tagRule: .underscoreSuffix, bundleId: "com.christianselig.Apollo")
                 && sources[0].metadataHosts == ["api.github.com"]
                 && sources[0].downloadHosts == [

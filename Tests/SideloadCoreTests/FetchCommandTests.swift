@@ -59,13 +59,13 @@ struct FetchDownloadTests {
             #expect(json["downloaded"] == true && json["approved"] == false)
             #expect(json["sha256"] == .string(sha256Hex(ipa)))
             #expect(json["upstreamDigest"] == .string(sha256Hex(ipa)))
-            #expect(json["file"] == "apollo/3.9.0/Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa")
+            #expect(json["file"] == "apollo/3.9.0/Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa")
             #expect(json["urlHost"] == "github.com")
             #expect(json["next"]?.string?.contains("--approve") == true)
 
             // The file is where the manifest says, byte for byte, owner-only.
             let stored =
-                paths.downloads + "/apollo/3.9.0/Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa"
+                paths.downloads + "/apollo/3.9.0/Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa"
             #expect(try Data(contentsOf: URL(fileURLWithPath: stored)) == ipa)
             #expect(modeOf(stored) == 0o600)
             #expect(modeOf(paths.downloads + "/apollo/3.9.0") == 0o700)
@@ -105,7 +105,7 @@ struct FetchDownloadTests {
             let entry = try #require(manifest.entries.first)
             #expect(manifest.entries.count == 1 && manifest.schema == 1)
             #expect(entry.app == "apollo" && entry.version == "3.9.0")
-            #expect(entry.file == "apollo/3.9.0/Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa")
+            #expect(entry.file == "apollo/3.9.0/Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa")
             #expect(entry.urlHost == "github.com")
             #expect(entry.sha256 == sha256Hex(ipa) && entry.upstreamDigest == sha256Hex(ipa))
             #expect(entry.size == Int64(ipa.count))
@@ -365,7 +365,7 @@ struct FetchRefusalTests {
 
     @Test("a missing upstream digest stops before the download")
     func missingDigest() async throws {
-        let name = "Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa"
+        let name = "Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa"
         let json = releaseJSON(assets: apolloDecoys() + [ReleaseAsset(name: name, digest: nil)])
         let transport = FakeFetchTransport(metadata: [apolloAPI: json])
         try await withFetch(FetchOptions(app: "apollo"), http: transport) { envelope, paths, _ in
@@ -525,7 +525,7 @@ struct FetchApprovalTests {
             let transport = apolloTransport(ipa: ipa)
             #expect(await run(FetchOptions(app: "apollo"), paths, transport).ok)
             let stored =
-                paths.downloads + "/apollo/3.9.0/Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa"
+                paths.downloads + "/apollo/3.9.0/Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa"
             try (ipa + Data("tail".utf8)).write(to: URL(fileURLWithPath: stored))
             let envelope = await run(
                 FetchOptions(app: "apollo", approve: true, version: "3.9.0"), paths, transport)
@@ -571,7 +571,7 @@ struct FetchApprovalTests {
                     FetchOptions(app: "apollo", approve: true, version: "3.9.0"), paths, transport
                 ).ok)
             try FileManager.default.removeItem(
-                atPath: paths.downloads + "/apollo/3.9.0/Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa"
+                atPath: paths.downloads + "/apollo/3.9.0/Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa"
             )
 
             let again = await run(FetchOptions(app: "apollo"), paths, transport)
@@ -725,7 +725,7 @@ struct FetchInterruptTests {
     func interruptRemovesPartial() async throws {
         let ipa = try await SampleIPAs.shared.data("apollo")
         let split = ipa.count / 2
-        let (name, digest) = ("Apollo-Reborn-3.9.0-GLASS-NOEXTENSIONS.ipa", sha256Hex(ipa))
+        let (name, digest) = ("Apollo-Reborn-3.9.0-NOEXTENSIONS.ipa", sha256Hex(ipa))
         let json = releaseJSON(assets: [
             ReleaseAsset(name: name, size: ipa.count, digest: "sha256:" + digest)
         ])
