@@ -389,7 +389,7 @@ Parity gate before deleting Node: every row's tests ported and green; for `docto
 
 ## 15. CI policy
 
-macOS runners on a private repo bill at 10x minutes, and Swift needs Xcode 27 (a runner image with it may not exist yet). Policy:
+The repo is public, so macOS runner minutes are free; Swift needs Xcode 27 (a runner image with it may not exist yet). Policy:
 
 - **Linux job (cheap, every PR)**: `pnpm test` (the check-secrets suite) and `node scripts/check-secrets.mjs --all`. Swift Core is not Linux-buildable (Security.framework), so this covers only the secrets tooling.
 - **Local gate is primary**: `swift build`/`swift test`/make-app dry run run on the owner's Mac (a documented `scripts/check.sh`, optionally a pre-push hook).

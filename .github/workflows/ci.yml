@@ -30,8 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # The diff against origin/$BASE needs the history; the other events don't diff.
-          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+          # The diff against origin/$BASE needs the full history (fetch-depth 0 on every event, as the template does).
+          fetch-depth: 0
       - id: diff
         env:
           BASE: ${{ github.base_ref }}
@@ -100,7 +100,7 @@ jobs:
       # only wants the newest. The weekly run skips it and builds cold. Key: OS, exact Xcode build, manifest, sources; the
       # restore key drops the sources so a changed file recompiles and the rest is reused.
       - id: toolchain
-        run: echo "id=$(xcodebuild -version | tr -s ' \n' '--')" >>"$GITHUB_OUTPUT"
+        run: set -o pipefail; id=$(xcodebuild -version | tr -s ' \n' '--'); echo "id=$id" >>"$GITHUB_OUTPUT"
       - id: cache
         if: github.event_name != 'schedule'
         uses: actions/cache/restore@v6
