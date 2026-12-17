@@ -51,7 +51,7 @@ struct MenuLoginItemTests {
             (LoginItemStatus.enabled, true, true, false),
             (.notRegistered, false, true, false),
             (.requiresApproval, true, true, true),
-            (.notFound, false, false, false),
+            (.notFound, false, true, false),
         ])
     func rowFollowsStatus(
         status: LoginItemStatus, isOn: Bool, isEnabled: Bool, asksApproval: Bool
@@ -65,9 +65,10 @@ struct MenuLoginItemTests {
     }
 
     @Test(
-        "turning it on registers once when nothing is registered, and never again when it already is; the choice is saved",
+        "turning it on registers once when nothing is registered (or macOS reports notFound), and never again when it already is; the choice is saved",
         arguments: [
-            (LoginItemStatus.notRegistered, ["register"]), (.requiresApproval, []), (.enabled, []),
+            (LoginItemStatus.notRegistered, ["register"]), (.notFound, ["register"]),
+            (.requiresApproval, []), (.enabled, []),
         ])
     func turnOn(status: LoginItemStatus, calls: [String]) {
         let (login, service, choice) = item(status)
@@ -101,7 +102,10 @@ struct MenuLoginItemTests {
 
     @Test(
         "a failed change shows a short message, keeps the saved choice and does not crash",
-        arguments: [(true, LoginItemStatus.notRegistered, false), (false, .enabled, true)])
+        arguments: [
+            (true, LoginItemStatus.notRegistered, false), (true, .notFound, false),
+            (false, .enabled, true),
+        ])
     func failedChange(on: Bool, status: LoginItemStatus, chosen: Bool) {
         let (login, service, choice) = item(status, chosen: chosen)
         service.failure = Refused()
@@ -116,10 +120,11 @@ struct MenuLoginItemTests {
     }
 
     @Test(
-        "turning it off when nothing is registered only forgets the choice (unregister would throw)"
+        "turning it off when nothing is registered only forgets the choice (unregister would throw)",
+        arguments: [LoginItemStatus.notRegistered, .notFound]
     )
-    func offWhenNotRegistered() {
-        let (login, service, choice) = item(.notRegistered, chosen: true)
+    func offWhenNotRegistered(status: LoginItemStatus) {
+        let (login, service, choice) = item(status, chosen: true)
         _ = login.set(false)
         #expect(service.calls.isEmpty)
         #expect(!choice.wantsOpenAtLogin)
