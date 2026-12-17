@@ -26,14 +26,14 @@ build. The switch and the scrolling panel have not yet been seen on a real Mac.
 
 ### Changed
 
-- Development: the Swift CI job is shorter on pull requests with the same coverage on `main`. The random walk drops from
-  about 7 minutes to about 1.5; the build cache is meant to cut most of the remaining cold build (aim: about 5 minutes instead
-  of 13 to 18, not yet measured with a cache hit). `SlotWalkTests` takes its seed count from `SIDELOAD_SLOT_WALK_SEEDS` (the
-  first n of the 20 seeds, always the same walks; absent or invalid means all 20, so local runs are unchanged), and pull requests set it to 4. Pushes to `main`, a new
-  weekly run (Sundays, 08:17 UTC) and a new manual `workflow_dispatch` run walk all 20; the weekly run also builds with no cache.
-  The Swift job restores `.build` from the newest `main` build (saved on each push to `main`), and a new `changes` job skips it
-  when a pull request touches only `docs/`, `.claude/` or Markdown files (`test`, `lint` and `ci-ok` still run). The job
-  timeout drops from 30 to 25 minutes.
+- Development: the Swift CI job is shorter on pull requests with the same coverage on `main`: about 10 minutes instead of 13
+  to 18. The random walk drops from about 7 minutes to about 1.5. The build cache does not save time yet: the first PR run
+  that restored it still took 224 s to build. `SlotWalkTests` takes its seed count from `SIDELOAD_SLOT_WALK_SEEDS` (the first
+  n of the 20 seeds, always the same walks; absent or invalid means all 20, so local runs are unchanged), and pull requests
+  set it to 4. Pushes to `main`, a new weekly run (Sundays, 08:17 UTC) and a new manual `workflow_dispatch` run walk all 20;
+  the weekly run also builds with no cache. The Swift job restores `.build` from the newest `main` build (saved on each push
+  to `main`), and a new `changes` job skips it when a pull request touches only `docs/`, `.claude/` or Markdown files
+  (`test`, `lint` and `ci-ok` still run). The job timeout drops from 30 to 25 minutes.
 - Development: local Swift test runs are capped like CI's. `scripts/check.sh`, `CLAUDE.md`, `AGENTS.md` and the README now
   run `swift test -j 2 --no-parallel`, so a local run uses at most two build jobs and no parallel test workers on the 8 GB
   Mac, the same flags CI uses because parallel runs trip its timing checks. CI is unchanged.
