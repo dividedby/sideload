@@ -5,6 +5,15 @@ All notable changes to the `sideload` CLI and the menu bar app are documented he
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-17
+
+The menu bar app can open at login: an "Open at login" switch in the panel registers it with macOS and registers it again at
+launch if a reinstall dropped it. The panel no longer runs off the bottom of the screen: the header and footer stay in view
+and the middle scrolls. Apollo Reborn 4.2.1 renamed its IPAs, so the default Apollo source now pins
+`Apollo-Reborn-{version}-NOEXTENSIONS.ipa`; an existing config keeps its old pin until you remove and re-add the source (see
+Fixed). CI's Swift job is shorter on pull requests. Run `scripts/install-local.sh` so the menu app and agents use the new
+build. The switch and the scrolling panel have not yet been seen on a real Mac.
+
 ### Added
 
 - Menu bar app: an "Open at login" switch above the footer buttons registers the app as a login item with macOS
@@ -17,13 +26,15 @@ All notable changes to the `sideload` CLI and the menu bar app are documented he
 
 ### Changed
 
-- Development: the Swift CI job is much faster on pull requests (about 5 minutes instead of 13 to 18) with the same coverage on
-  `main`. `SlotWalkTests` takes its seed count from `SIDELOAD_SLOT_WALK_SEEDS` (the first n of the 20 seeds, always the same
-  walks; absent or invalid means all 20, so local runs are unchanged), and pull requests set it to 4. Pushes to `main`, a new
-  weekly run (Sundays, 08:17 UTC) and a new manual `workflow_dispatch` run walk all 20; the weekly run also builds with no cache.
-  The Swift job restores `.build` from the newest `main` build (saved on each push to `main`), and a new `changes` job skips it
-  when a pull request touches only `docs/`, `.claude/` or Markdown files (`test`, `lint` and `ci-ok` still run). The job
-  timeout drops from 30 to 25 minutes.
+- Development: the Swift CI job is shorter on pull requests with the same coverage on `main`: about 5 minutes instead of 13
+  to 18. The random walk drops from about 7 minutes to about 1.5, and with a cache from the current `main` the build takes
+  about 11 s instead of 3 to 5 minutes. A pull request that changes `SideloadCore`, or one whose cache is from an older
+  `main`, rebuilds more (224 s measured), for about 10 minutes. `SlotWalkTests` takes its seed count from
+  `SIDELOAD_SLOT_WALK_SEEDS` (the first n of the 20 seeds, always the same walks; absent or invalid means all 20, so local
+  runs are unchanged), and pull requests set it to 4. Pushes to `main`, a new weekly run (Sundays, 08:17 UTC) and a new
+  manual `workflow_dispatch` run walk all 20; the weekly run also builds with no cache. The Swift job restores `.build` from
+  the newest `main` build (saved on each push to `main`), and a new `changes` job skips it when a pull request touches only
+  `docs/`, `.claude/` or Markdown files (`test`, `lint` and `ci-ok` still run). The job timeout drops from 30 to 25 minutes.
 - Development: local Swift test runs are capped like CI's. `scripts/check.sh`, `CLAUDE.md`, `AGENTS.md` and the README now
   run `swift test -j 2 --no-parallel`, so a local run uses at most two build jobs and no parallel test workers on the 8 GB
   Mac, the same flags CI uses because parallel runs trip its timing checks. CI is unchanged.
@@ -1387,7 +1398,8 @@ max(lent, labApps) - lent)`, `used = managed + unmanaged + lent + pending`. If t
 - The CLI no longer crashes with an `EPIPE` stack trace when its stdout reader closes early
   (e.g. `sideload doctor | head`).
 
-[Unreleased]: https://github.com/dividedby/sideload/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/dividedby/sideload/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/dividedby/sideload/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/dividedby/sideload/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/dividedby/sideload/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/dividedby/sideload/compare/v0.7.1...v0.8.0
