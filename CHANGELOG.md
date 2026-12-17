@@ -30,6 +30,11 @@ All notable changes to the `sideload` CLI and the menu bar app are documented he
 
 ### Fixed
 
+- Menu bar app: the panel could be taller than the screen with many devices and apps, and its bottom, the footer with Open at
+  login, Run doctor, Settings… and Quit, was cut off and out of reach. The header and the footer now stay in view and the
+  middle (the action card, Apps, the add buttons and the doctor result) scrolls when the panel would not fit; an inline
+  confirm or result scrolls into view when it opens, and so does the doctor result. Run `scripts/install-local.sh` for the new
+  build. Not yet seen on a real screen.
 - Apollo Reborn 4.2.1 renamed its IPAs (`Apollo-Reborn-4.2.1.ipa` and `Apollo-Reborn-4.2.1-NOEXTENSIONS.ipa` replace the six
   earlier files, and the former GLASS builds lost the `GLASS` in their name), so the old pin
   `Apollo-Reborn-{version}-GLASS-NOEXTENSIONS.ipa` matched nothing and `fetch` and `updates` refused the release with
