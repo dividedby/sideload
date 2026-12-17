@@ -30,8 +30,9 @@ struct PanelView: View {
     @State private var headerHeight: CGFloat?
     @State private var footerHeight: CGFloat?
     @State private var screenHeight: CGFloat? = NSScreen.main?.visibleFrame.height
-    @State private var panelWindow: NSWindow?
-    /// Set when a card opens; cleared once the scroll has been repeated after the resulting layout, or when the owner scrolls.
+    /// Weak: the window owns this view's graph and its state, so a strong reference here would be a cycle.
+    @State private var panelWindow = WeakWindow()
+    /// Set when a card opens; always cleared two runloop turns later (or sooner, when the owner scrolls), so a later reload never scrolls the panel by itself.
     @State private var pendingScroll: ScrollTarget?
 
     private var scrollHeight: CGFloat? {
@@ -58,7 +59,7 @@ struct PanelView: View {
         .frame(width: 360)
         .background(
             WindowReader { window in
-                panelWindow = window
+                panelWindow.window = window
                 if let height = window?.screen?.visibleFrame.height { screenHeight = height }
             }
         )
@@ -71,7 +72,7 @@ struct PanelView: View {
             note in
             // Any window of the app can become key; only the panel's counts (all do while its window is not yet known).
             let window = note.object as? NSWindow
-            if let panelWindow, window !== panelWindow { return }
+            if let known = panelWindow.window, window !== known { return }
             // The panel hangs under the status item, so its window knows which screen it opened on.
             if let height = window?.screen?.visibleFrame.height { screenHeight = height }
             model.reload()
@@ -115,7 +116,11 @@ struct PanelView: View {
                     .onChange(of: scrollHeight) { _, _ in finishPendingScroll(proxy) }
                     .onChange(of: contentHeight) { _, _ in finishPendingScroll(proxy) }
                     .onScrollPhaseChange { _, phase in
-                        if phase != .idle { pendingScroll = nil }
+                        // The owner's own scrolling cancels it; an animated `scrollTo` (`.animating`) must not.
+                        switch phase {
+                        case .tracking, .interacting, .decelerating: pendingScroll = nil
+                        default: break
+                        }
                     }
             }
         } else {
@@ -123,15 +128,21 @@ struct PanelView: View {
         }
     }
 
-    /// Scrolls on the next runloop, and leaves the target pending for the layout change that follows.
+    /// Scrolls on the next runloop, again on the one after (the new height is applied by then) and drops the target.
     private func scroll(_ proxy: ScrollViewProxy, to target: ScrollTarget) {
         pendingScroll = target
-        DispatchQueue.main.async { proxy.scrollTo(target, anchor: target.anchor) }
+        DispatchQueue.main.async {
+            proxy.scrollTo(target, anchor: target.anchor)
+            DispatchQueue.main.async {
+                guard pendingScroll == target else { return }
+                proxy.scrollTo(target, anchor: target.anchor)
+                pendingScroll = nil
+            }
+        }
     }
 
     private func finishPendingScroll(_ proxy: ScrollViewProxy) {
         guard let target = pendingScroll else { return }
-        pendingScroll = nil
         proxy.scrollTo(target, anchor: target.anchor)
     }
 
@@ -251,6 +262,12 @@ extension MenuActionState {
         case .finished: 6
         }
     }
+}
+
+/// A window held weakly, kept in `@State` so the panel can tell its own window from any other.
+@MainActor
+final class WeakWindow {
+    weak var window: NSWindow?
 }
 
 /// Reports the window that hosts the view, so the panel can tell its own window from any other the app opens.

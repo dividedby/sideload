@@ -15,14 +15,14 @@ public enum MenuPanelLayout {
     ///   - footer: the pinned footer's height (its divider included).
     ///   - spacing: the panel stack's spacing; there are two gaps (header to middle, middle to footer).
     ///   - padding: the panel's padding on each side.
-    ///   - screenVisibleHeight: the visible frame's height of the screen the panel is on; `nil` when unknown, which leaves the
-    ///     middle at its natural height.
+    ///   - screenVisibleHeight: the visible frame's height of the screen the panel is on; `nil` when unknown (a negative, zero or
+    ///     non-finite value counts as unknown too), which leaves the middle at its natural height.
     public static func scrollHeight(
         content: Double, header: Double, footer: Double, spacing: Double, padding: Double,
         screenVisibleHeight: Double?
     ) -> Double {
         let natural = content.isFinite ? max(0, content) : 0
-        guard let screen = screenVisibleHeight, screen.isFinite else { return natural }
+        guard let screen = screenVisibleHeight, screen.isFinite, screen > 0 else { return natural }
         let fixed = max(0, header) + max(0, footer) + 2 * spacing + 2 * padding
         let room = screen - screenMargin - fixed
         // No floor: on a screen too short for the chrome the middle shrinks to nothing rather than push the footer off.

@@ -30,8 +30,9 @@ import Testing
         #expect(height(content: 5000, screen: 200) == 0)
     }
 
-    @Test func unknownScreenLeavesTheNaturalHeight() {
-        #expect(height(content: 5000, screen: nil) == 5000)
+    @Test(arguments: [nil, -900, 0, .nan, .infinity] as [Double?])
+    func unknownOrUnusableScreenLeavesTheNaturalHeight(screen: Double?) {
+        #expect(height(content: 5000, screen: screen) == 5000)
     }
 
     @Test(arguments: [-10.0, Double.nan, Double.infinity])
