@@ -6,7 +6,8 @@ public enum LoginItemStatus: Sendable, Equatable {
     case notRegistered
     /// Registered, but the owner has not allowed it yet in System Settings > General > Login Items & Extensions.
     case requiresApproval
-    /// macOS cannot find the app as a login item (for instance a binary run outside an app bundle).
+    /// macOS has no record of the app as a login item. For an installed copy that has never registered this is what
+    /// `SMAppService.mainApp` reports before the first `register()`, so it is treated like `notRegistered`.
     case notFound
 }
 
@@ -29,9 +30,9 @@ public struct LoginItemToggle: Equatable, Sendable {
     /// `SMAppService.mainApp.status` reports, not the saved choice. Whether that status covers an item added by hand with "+"
     /// in System Settings is unverified.
     public var isOn: Bool
-    /// The switch can be flipped (not while macOS cannot find the app).
+    /// The switch can be flipped.
     public var isEnabled: Bool
-    /// A line under the switch: the approval prompt, or why the switch is off.
+    /// A line under the switch: the approval prompt.
     public var note: String?
     /// The link-style button that opens Login Items settings (only while approval is pending).
     public var settingsLabel: String?
@@ -42,8 +43,6 @@ public struct LoginItemToggle: Equatable, Sendable {
     public static let approvalNote =
         "Allow sideload in System Settings > General > Login Items & Extensions to finish."
     public static let settingsButton = "Open Login Items settings"
-    public static let unavailableNote =
-        "Not available here: macOS does not know this app. Use the installed copy."
 }
 
 /// The rules for the "Open at login" toggle (design section 12). It is the owner's click, like every menu action: the app
@@ -66,11 +65,10 @@ public struct MenuLoginItem {
             LoginItemToggle(
                 isOn: true, isEnabled: true, note: LoginItemToggle.approvalNote,
                 settingsLabel: LoginItemToggle.settingsButton, error: error)
-        case .notRegistered:
+        case .notRegistered, .notFound:
+            // `notFound` is what macOS reports for a never-registered app, so the switch must stay usable: flipping it on
+            // is the only way to register.
             LoginItemToggle(isOn: false, isEnabled: true, error: error)
-        case .notFound:
-            LoginItemToggle(
-                isOn: false, isEnabled: false, note: LoginItemToggle.unavailableNote, error: error)
         }
     }
 
@@ -81,7 +79,8 @@ public struct MenuLoginItem {
             if on {
                 if status != .enabled && status != .requiresApproval { try service.register() }
             } else if status == .enabled || status == .requiresApproval {
-                // `unregister` on an app that is not registered throws, so it is only asked when there is one.
+                // `unregister` on an app that is not registered (`notRegistered` or `notFound`) throws, so it is only asked
+                // when there is one.
                 try service.unregister()
             }
             store.wantsOpenAtLogin = on

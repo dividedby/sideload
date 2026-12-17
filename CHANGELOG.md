@@ -5,6 +5,13 @@ All notable changes to the `sideload` CLI and the menu bar app are documented he
 
 ## [Unreleased]
 
+### Fixed
+
+- Menu bar app: the "Open at login" switch was off and disabled, with the note "Not available here: macOS does not know
+  this app", when macOS reported the installed copy as not found, which is what it does for an app that has never
+  registered. The switch is now enabled in that state and flipping it on registers the app. If macOS refuses, the row shows
+  the error as before.
+
 ## [0.11.0] - 2026-12-17
 
 The menu bar app can open at login: an "Open at login" switch in the panel registers it with macOS and registers it again at
