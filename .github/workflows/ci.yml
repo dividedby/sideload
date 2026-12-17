@@ -30,7 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          # The diff against origin/$BASE needs the history; the other events don't diff.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
       - id: diff
         env:
           BASE: ${{ github.base_ref }}
@@ -86,9 +87,6 @@ jobs:
       SIDELOAD_SLOT_WALK_SEEDS: ${{ github.event_name == 'pull_request' && '4' || '' }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          # The mtime step below needs each file's last commit, so the history.
-          fetch-depth: 0
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: "27.0"
@@ -97,8 +95,10 @@ jobs:
           xcrun swift-format format --in-place --recursive Sources Tests Package.swift
           git diff --exit-code
       # Incremental build cache. Only pushes to main save it (below), so pull requests restore main's newest entry and storage
-      # stays one entry per main push. The weekly run skips it and builds cold. Key: OS, exact Xcode build, manifest, sources;
-      # the restore keys drop the sources so a changed file recompiles and the rest is reused.
+      # stays one entry per main push that changed Sources, Tests or the manifest (an exact-key hit isn't saved again). Each entry
+      # is about 0.5 GB; past the 10 GB repo limit GitHub evicts the least recently used, which is fine because a pull request
+      # only wants the newest. The weekly run skips it and builds cold. Key: OS, exact Xcode build, manifest, sources; the
+      # restore key drops the sources so a changed file recompiles and the rest is reused.
       - id: toolchain
         run: echo "id=$(xcodebuild -version | tr -s ' \n' '--')" >>"$GITHUB_OUTPUT"
       - id: cache
@@ -110,16 +110,19 @@ jobs:
           restore-keys: |
             swift-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-
       # A fresh checkout stamps every file with the clone time, which makes swiftc recompile all of them against the restored
-      # build. Give each source its last commit's time instead, so only files that changed since the cached build recompile.
-      # Worst case is a slow build, not a wrong one, so a failure here doesn't fail the job.
+      # build. Stamp each tracked source with a time derived from its blob SHA instead (2000-01-01 plus the first 7 hex digits as
+      # seconds): the same content gets the same mtime on every run, whatever commit or merge brought it in, so an unchanged file
+      # matches the mtime recorded in the cached build and a changed file gets a different one and recompiles. Never wrong, at
+      # worst slow: a stale object is reused only if the content is identical, and a failure here just leaves the clone-time stamps
+      # (a full recompile). UTC on both date and touch so DST can't shift a stamp.
       - name: Restore source mtimes
         if: steps.cache.outputs.cache-matched-key != ''
         continue-on-error: true
         run: |
-          git -c core.quotePath=false log --format='commit %ct' --name-only --no-renames -- Sources Tests Package.swift |
-            awk '/^commit /{t=$2; next} NF && !seen[$0]++ {print t "\t" $0}' |
-            while IFS=$'\t' read -r t f; do
-              if [ -f "$f" ]; then touch -t "$(date -r "$t" +%Y%m%d%H%M.%S)" "$f"; fi
+          git -c core.quotePath=false ls-files -s -- Sources Tests Package.swift |
+            while IFS=$' \t' read -r _ sha _ f; do
+              t=$((946684800 + 16#${sha:0:7}))
+              TZ=UTC touch -t "$(TZ=UTC date -r "$t" +%Y%m%d%H%M.%S)" "$f"
             done
       # Serial: a parallel run starves the small runner enough to trip timing checks.
       - run: swift test -j 2 --no-parallel

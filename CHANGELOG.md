@@ -5,16 +5,15 @@ All notable changes to the `sideload` CLI and the menu bar app are documented he
 
 ## [Unreleased]
 
-### Fixed
+### Added
 
-- Apollo Reborn 4.2.1 renamed its IPAs (`Apollo-Reborn-4.2.1.ipa` and `Apollo-Reborn-4.2.1-NOEXTENSIONS.ipa` replace the six
-  earlier files, and the former GLASS builds lost the `GLASS` in their name), so the old pin
-  `Apollo-Reborn-{version}-GLASS-NOEXTENSIONS.ipa` matched nothing and `fetch` and `updates` refused the release with
-  `SOURCE_NOT_ALLOWED`. The default Apollo definition and the `readd` command `source remove` prints now use
-  `Apollo-Reborn-{version}-NOEXTENSIONS.ipa`. An existing config keeps its old pin, because the migration marker stops it from
-  being rewritten: run `sideload source remove --app apollo --yes`, then `sideload source add` again with
-  `--asset 'Apollo-Reborn-{version}-NOEXTENSIONS.ipa'`. On releases up to 4.2.0 the new name picks the non-Glass
-  `-NOEXTENSIONS` build.
+- Menu bar app: an "Open at login" switch above the footer buttons registers the app as a login item with macOS
+  (`SMAppService`), so the countdown ring comes back after a restart. It is your click, like every menu action. Run
+  `scripts/install-local.sh` for the new build, open the panel and flip the switch on; macOS shows a "background item added"
+  notice and may ask you to allow it in System Settings > General > Login Items & Extensions (the row then says so and has a
+  button that opens that pane). The app remembers your choice and, if it is on but macOS has dropped the registration at
+  launch (a replaced ad-hoc signed app can lose it), registers once more; with the choice off it never removes a login item
+  you set up by hand. Not yet run on a real Mac.
 
 ### Changed
 
@@ -28,6 +27,17 @@ All notable changes to the `sideload` CLI and the menu bar app are documented he
 - Development: local Swift test runs are capped like CI's. `scripts/check.sh`, `CLAUDE.md`, `AGENTS.md` and the README now
   run `swift test -j 2 --no-parallel`, so a local run uses at most two build jobs and no parallel test workers on the 8 GB
   Mac, the same flags CI uses because parallel runs trip its timing checks. CI is unchanged.
+
+### Fixed
+
+- Apollo Reborn 4.2.1 renamed its IPAs (`Apollo-Reborn-4.2.1.ipa` and `Apollo-Reborn-4.2.1-NOEXTENSIONS.ipa` replace the six
+  earlier files, and the former GLASS builds lost the `GLASS` in their name), so the old pin
+  `Apollo-Reborn-{version}-GLASS-NOEXTENSIONS.ipa` matched nothing and `fetch` and `updates` refused the release with
+  `SOURCE_NOT_ALLOWED`. The default Apollo definition and the `readd` command `source remove` prints now use
+  `Apollo-Reborn-{version}-NOEXTENSIONS.ipa`. An existing config keeps its old pin, because the migration marker stops it from
+  being rewritten: run `sideload source remove --app apollo --yes`, then `sideload source add` again with
+  `--asset 'Apollo-Reborn-{version}-NOEXTENSIONS.ipa'`. On releases up to 4.2.0 the new name picks the non-Glass
+  `-NOEXTENSIONS` build.
 
 ## [0.10.0] - 2026-11-22
 

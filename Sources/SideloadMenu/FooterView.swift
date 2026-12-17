@@ -2,11 +2,19 @@ import AppKit
 import SideloadCore
 import SwiftUI
 
-/// Run doctor, Settings…, Open ~/.sideload, Quit. Nothing here mutates sideload's state.
+/// Open at login, then Run doctor, Settings…, Open ~/.sideload, Quit. Open at login is the one control that changes
+/// anything (the app's own login item, an owner click); the buttons mutate no sideload state.
 struct FooterView: View {
     var model: MenuModel
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LoginItemRow(model: model)
+            buttons
+        }
+    }
+
+    private var buttons: some View {
         HStack(spacing: 2) {
             Button("Run doctor") { model.runDoctor() }
                 .disabled(model.doctor == .running)
@@ -24,6 +32,38 @@ struct FooterView: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, -2)
+    }
+}
+
+/// The "Open at login" switch (`MenuLoginItem` holds the rules). When macOS wants the owner's approval the row says so and
+/// links to Login Items settings; a failure shows as one short orange line.
+struct LoginItemRow: View {
+    var model: MenuModel
+
+    var body: some View {
+        if let toggle = model.loginToggle {
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle(
+                    LoginItemToggle.label,
+                    isOn: Binding(get: { toggle.isOn }, set: { model.setOpenAtLogin($0) })
+                )
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .disabled(!toggle.isEnabled)
+                if let note = toggle.note {
+                    Text(note).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let label = toggle.settingsLabel {
+                    Button(label) { SMLoginItemService.openSettings() }
+                        .buttonStyle(.link).font(.caption)
+                }
+                if let error = toggle.error {
+                    Text(error).font(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 }
 

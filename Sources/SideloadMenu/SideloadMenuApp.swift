@@ -10,11 +10,12 @@ struct SideloadMenuApp: App {
     @State private var model: MenuModel
 
     init() {
-        let model = MenuModel()
+        let model = MenuModel(loginItem: .live)
         _model = State(initialValue: model)
         AppDelegate.model = model
         // The first load happens at launch, before the panel is ever opened.
         model.reload(force: true)
+        model.reconcileLoginItem()
     }
 
     var body: some Scene {
