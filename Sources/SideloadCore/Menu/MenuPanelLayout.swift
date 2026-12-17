@@ -6,8 +6,6 @@ import Foundation
 public enum MenuPanelLayout {
     /// Space kept between the panel and the bottom of the screen's visible frame (below the menu bar, above the Dock).
     public static let screenMargin: Double = 24
-    /// The scrolling middle never gets smaller than this, so a tiny or unreported screen cannot collapse it.
-    public static let minScrollHeight: Double = 120
 
     /// The height the scrolling middle gets.
     ///
@@ -27,6 +25,7 @@ public enum MenuPanelLayout {
         guard let screen = screenVisibleHeight, screen.isFinite else { return natural }
         let fixed = max(0, header) + max(0, footer) + 2 * spacing + 2 * padding
         let room = screen - screenMargin - fixed
-        return min(natural, max(minScrollHeight, room))
+        // No floor: on a screen too short for the chrome the middle shrinks to nothing rather than push the footer off.
+        return min(natural, max(0, room))
     }
 }

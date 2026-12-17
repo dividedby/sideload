@@ -21,10 +21,13 @@ import Testing
         #expect(height(content: 5000, screen: 900) == 644)
     }
 
-    @Test func middleNeverCollapsesBelowTheFloor() {
-        #expect(height(content: 5000, screen: 300) == MenuPanelLayout.minScrollHeight)
-        // Content smaller than the floor stays small: no blank space.
-        #expect(height(content: 50, screen: 300) == 50)
+    @Test func footerStaysOnScreenOnAShortScreen() {
+        // 300 - 24 - 232 leaves 44 for the middle.
+        #expect(height(content: 5000, screen: 300) == 44)
+        // Content smaller than the room stays small: no blank space.
+        #expect(height(content: 30, screen: 300) == 30)
+        // Chrome alone is taller than the screen: nothing is left for the middle.
+        #expect(height(content: 5000, screen: 200) == 0)
     }
 
     @Test func unknownScreenLeavesTheNaturalHeight() {

@@ -23,15 +23,20 @@ struct PanelView: View {
     private static let padding: CGFloat = 14
 
     // A window-style `MenuBarExtra` sizes itself to its content's ideal size, and a bare `ScrollView` reports a collapsed or
-    // unbounded one. So the middle's natural height is measured inside the scroll view and handed back as an explicit frame,
-    // capped by `MenuPanelLayout` against the screen the panel is on. The first values are placeholders until the first pass.
-    @State private var contentHeight: CGFloat = 200
-    @State private var headerHeight: CGFloat = 30
-    @State private var footerHeight: CGFloat = 150
+    // unbounded one. So the middle's natural height is measured and handed back as an explicit frame, capped by
+    // `MenuPanelLayout` against the screen the panel is on. Until the three parts are measured the middle is drawn plainly,
+    // at its natural height, as before the scroll view existed, so the first showing does not jump from a guessed height.
+    @State private var contentHeight: CGFloat?
+    @State private var headerHeight: CGFloat?
+    @State private var footerHeight: CGFloat?
     @State private var screenHeight: CGFloat? = NSScreen.main?.visibleFrame.height
+    @State private var panelWindow: NSWindow?
+    /// Set when a card opens; cleared once the scroll has been repeated after the resulting layout, or when the owner scrolls.
+    @State private var pendingScroll: ScrollTarget?
 
-    private var scrollHeight: CGFloat {
-        CGFloat(
+    private var scrollHeight: CGFloat? {
+        guard let contentHeight, let headerHeight, let footerHeight else { return nil }
+        return CGFloat(
             MenuPanelLayout.scrollHeight(
                 content: contentHeight, header: headerHeight, footer: footerHeight,
                 spacing: Self.spacing, padding: Self.padding,
@@ -51,6 +56,12 @@ struct PanelView: View {
         }
         .padding(Self.padding)
         .frame(width: 360)
+        .background(
+            WindowReader { window in
+                panelWindow = window
+                if let height = window?.screen?.visibleFrame.height { screenHeight = height }
+            }
+        )
         // The window-style panel signals "opened" by becoming key; `onAppear` covers the first showing.
         .onAppear {
             model.reload()
@@ -58,49 +69,70 @@ struct PanelView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) {
             note in
+            // Any window of the app can become key; only the panel's counts (all do while its window is not yet known).
+            let window = note.object as? NSWindow
+            if let panelWindow, window !== panelWindow { return }
             // The panel hangs under the status item, so its window knows which screen it opened on.
-            if let height = (note.object as? NSWindow)?.screen?.visibleFrame.height {
-                screenHeight = height
-            }
+            if let height = window?.screen?.visibleFrame.height { screenHeight = height }
             model.reload()
             model.refreshLoginItem()
         }
     }
 
-    private enum ScrollTarget: Hashable { case top, doctor }
+    private enum ScrollTarget: Hashable {
+        case top, doctor
 
-    private var middle: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: Self.spacing) {
-                    content
-                    AddDeviceRow(model: model)
-                    DoctorResultView(model: model).id(ScrollTarget.doctor)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .id(ScrollTarget.top)
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { contentHeight = $0 }
+        var anchor: UnitPoint { self == .top ? .top : .bottom }
+    }
+
+    private var middleStack: some View {
+        VStack(alignment: .leading, spacing: Self.spacing) {
+            content
+            AddDeviceRow(model: model)
+            DoctorResultView(model: model).id(ScrollTarget.doctor)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .id(ScrollTarget.top)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { contentHeight = $0 }
+    }
+
+    @ViewBuilder private var middle: some View {
+        if let scrollHeight {
+            ScrollViewReader { proxy in
+                ScrollView(.vertical) { middleStack }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: scrollHeight)
+                    // The action card is at the top and the doctor result at the bottom of the middle: bring them into
+                    // view when they open, since the owner may have scrolled the other way to reach the control that
+                    // opened them.
+                    .onChange(of: model.actionState.scrollKey) { _, key in
+                        if key != 0 { scroll(proxy, to: .top) }
+                    }
+                    .onChange(of: model.doctor) { _, doctor in
+                        if doctor != .idle { scroll(proxy, to: .doctor) }
+                    }
+                    // The card's own height arrives a pass later: scroll again once it is applied.
+                    .onChange(of: scrollHeight) { _, _ in finishPendingScroll(proxy) }
+                    .onChange(of: contentHeight) { _, _ in finishPendingScroll(proxy) }
+                    .onScrollPhaseChange { _, phase in
+                        if phase != .idle { pendingScroll = nil }
+                    }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(height: scrollHeight)
-            // The action card is at the top and the doctor result at the bottom of the middle: bring them into view when
-            // they open, since the owner may have scrolled the other way to reach the control that opened them.
-            .onChange(of: model.actionState.scrollKey) { _, key in
-                if key != 0 { scroll(proxy, to: .top, anchor: .top) }
-            }
-            .onChange(of: model.doctor) { _, doctor in
-                if doctor != .idle { scroll(proxy, to: .doctor, anchor: .bottom) }
-            }
+        } else {
+            middleStack
         }
     }
 
-    /// Scrolls after this pass's layout, and again once the new content height has been measured and applied.
-    private func scroll(_ proxy: ScrollViewProxy, to target: ScrollTarget, anchor: UnitPoint) {
-        DispatchQueue.main.async { proxy.scrollTo(target, anchor: anchor) }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(200))
-            proxy.scrollTo(target, anchor: anchor)
-        }
+    /// Scrolls on the next runloop, and leaves the target pending for the layout change that follows.
+    private func scroll(_ proxy: ScrollViewProxy, to target: ScrollTarget) {
+        pendingScroll = target
+        DispatchQueue.main.async { proxy.scrollTo(target, anchor: target.anchor) }
+    }
+
+    private func finishPendingScroll(_ proxy: ScrollViewProxy) {
+        guard let target = pendingScroll else { return }
+        pendingScroll = nil
+        proxy.scrollTo(target, anchor: target.anchor)
     }
 
     private var header: some View {
@@ -217,6 +249,29 @@ extension MenuActionState {
         case .addingSource: 4
         case .removingSource: 5
         case .finished: 6
+        }
+    }
+}
+
+/// Reports the window that hosts the view, so the panel can tell its own window from any other the app opens.
+private struct WindowReader: NSViewRepresentable {
+    var onChange: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> HostView {
+        let view = HostView()
+        view.onChange = onChange
+        return view
+    }
+
+    func updateNSView(_ view: HostView, context: Context) { view.onChange = onChange }
+
+    final class HostView: NSView {
+        var onChange: ((NSWindow?) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            // Not inside the view update that attached it.
+            Task { @MainActor [weak self] in self?.onChange?(self?.window) }
         }
     }
 }
