@@ -14,20 +14,42 @@ extension MenuTone {
     }
 }
 
-/// The 360 pt panel (design section 12; owner's round 3 layout): header, strip, Apps, doctor result, footer.
+/// The 360 pt panel (design section 12; owner's round 3 layout): header, strip, Apps, doctor result, footer. The header and
+/// the footer are pinned; the middle scrolls once the panel would be taller than the screen (`MenuPanelLayout`).
 struct PanelView: View {
     var model: MenuModel
 
+    private static let spacing: CGFloat = 12
+    private static let padding: CGFloat = 14
+
+    // A window-style `MenuBarExtra` sizes itself to its content's ideal size, and a bare `ScrollView` reports a collapsed or
+    // unbounded one. So the middle's natural height is measured inside the scroll view and handed back as an explicit frame,
+    // capped by `MenuPanelLayout` against the screen the panel is on. The first values are placeholders until the first pass.
+    @State private var contentHeight: CGFloat = 200
+    @State private var headerHeight: CGFloat = 30
+    @State private var footerHeight: CGFloat = 150
+    @State private var screenHeight: CGFloat? = NSScreen.main?.visibleFrame.height
+
+    private var scrollHeight: CGFloat {
+        CGFloat(
+            MenuPanelLayout.scrollHeight(
+                content: contentHeight, header: headerHeight, footer: footerHeight,
+                spacing: Self.spacing, padding: Self.padding,
+                screenVisibleHeight: screenHeight.map { Double($0) }))
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Self.spacing) {
             header
-            content
-            AddDeviceRow(model: model)
-            DoctorResultView(model: model)
-            Divider()
-            FooterView(model: model)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headerHeight = $0 }
+            middle
+            VStack(alignment: .leading, spacing: Self.spacing) {
+                Divider()
+                FooterView(model: model)
+            }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { footerHeight = $0 }
         }
-        .padding(14)
+        .padding(Self.padding)
         .frame(width: 360)
         // The window-style panel signals "opened" by becoming key; `onAppear` covers the first showing.
         .onAppear {
@@ -35,9 +57,49 @@ struct PanelView: View {
             model.refreshLoginItem()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) {
-            _ in
+            note in
+            // The panel hangs under the status item, so its window knows which screen it opened on.
+            if let height = (note.object as? NSWindow)?.screen?.visibleFrame.height {
+                screenHeight = height
+            }
             model.reload()
             model.refreshLoginItem()
+        }
+    }
+
+    private enum ScrollTarget: Hashable { case top, doctor }
+
+    private var middle: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: Self.spacing) {
+                    content
+                    AddDeviceRow(model: model)
+                    DoctorResultView(model: model).id(ScrollTarget.doctor)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .id(ScrollTarget.top)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { contentHeight = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: scrollHeight)
+            // The action card is at the top and the doctor result at the bottom of the middle: bring them into view when
+            // they open, since the owner may have scrolled the other way to reach the control that opened them.
+            .onChange(of: model.actionState.scrollKey) { _, key in
+                if key != 0 { scroll(proxy, to: .top, anchor: .top) }
+            }
+            .onChange(of: model.doctor) { _, doctor in
+                if doctor != .idle { scroll(proxy, to: .doctor, anchor: .bottom) }
+            }
+        }
+    }
+
+    /// Scrolls after this pass's layout, and again once the new content height has been measured and applied.
+    private func scroll(_ proxy: ScrollViewProxy, to target: ScrollTarget, anchor: UnitPoint) {
+        DispatchQueue.main.async { proxy.scrollTo(target, anchor: anchor) }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(200))
+            proxy.scrollTo(target, anchor: anchor)
         }
     }
 
@@ -141,5 +203,20 @@ extension View {
     func card() -> some View {
         padding(.horizontal, 12).padding(.vertical, 9)
             .background(.fill.tertiary, in: .rect(cornerRadius: 12))
+    }
+}
+
+extension MenuActionState {
+    /// Changes when a different kind of card opens; 0 for none. Typing in a card's field does not change it.
+    fileprivate var scrollKey: Int {
+        switch self {
+        case .idle: 0
+        case .confirming: 1
+        case .running: 2
+        case .addingDevice: 3
+        case .addingSource: 4
+        case .removingSource: 5
+        case .finished: 6
+        }
     }
 }
