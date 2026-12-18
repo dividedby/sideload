@@ -54,7 +54,7 @@ agent_loaded() { launchctl print "$domain/$1" >/dev/null 2>&1; }
 # of its input, so launchctl never gets SIGPIPE under pipefail.
 agent_field() {
   launchctl print "$domain/$1" 2>/dev/null |
-    awk -F' = ' -v f="$2" '!found && $1 == "\t" f { print $2; found = 1 }'
+    awk -F' = ' -v f="$2" '!found && $1 == "\t" f { print $2; found = 1 }' || true
 }
 
 last_run_line() {
@@ -99,7 +99,14 @@ report_agents() {
   for label in "$refresh_label" "$status_label"; do
     name="${label##*.}"
     if ! agent_loaded "$label"; then
-      log "$name agent: not loaded (README \"Turning on auto-refresh\" / \"Turning on expiry notifications\")"
+      if [[ -f "$HOME/Library/LaunchAgents/$label.plist" ]]; then
+        # The stop commands of --print-agent unload the agent and keep its plist, so this alone is not a failure.
+        log "$name agent: not loaded, but its plist is there. Unless you stopped it on purpose, run: launchctl bootstrap $domain $HOME/Library/LaunchAgents/$label.plist, then launchctl kickstart $domain/$label"
+      elif [[ "$label" == "$refresh_label" ]]; then
+        log "$name agent: not loaded (README \"Turning on auto-refresh\")"
+      else
+        log "$name agent: not loaded (README \"Turning on expiry notifications\")"
+      fi
       continue
     fi
     runs="$(agent_field "$label" runs)"
