@@ -5,6 +5,12 @@ All notable changes to the `sideload` CLI and the menu bar app are documented he
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-17
+
+`scripts/install-local.sh` now restarts both launchd agents after it replaces the CLI and confirms they start, so a
+replaced binary that launchd refuses to spawn no longer stops auto-renewal silently. The "Open at login" switch can be
+turned on when macOS reports a never-registered app as not found. Run `scripts/install-local.sh` for the new build.
+
 ### Changed
 
 - `scripts/install-local.sh` now starts one run of each loaded launchd agent after it replaces the CLI, refresh first and then
@@ -19,7 +25,8 @@ All notable changes to the `sideload` CLI and the menu bar app are documented he
   `--kick` is now the default and stays accepted; `--no-kick` skips all of it and keeps the note that the next timed runs are
   the first on the new binary. An agent that is not loaded is left alone (`--kick` used to stop before building
   when the refresh agent was not loaded). This drops the rule that the script never loads, unloads or reloads an agent, for
-  this one purpose. Not yet run on a real Mac; the control flow was exercised against a fake `launchctl`.
+  this one purpose. On its first real run (2026-12-17) launchd refused the status agent's first spawn on the new binary and the
+  second kickstart started it; the refresh agent started at once.
 
 ### Fixed
 
@@ -1421,7 +1428,8 @@ max(lent, labApps) - lent)`, `used = managed + unmanaged + lent + pending`. If t
 - The CLI no longer crashes with an `EPIPE` stack trace when its stdout reader closes early
   (e.g. `sideload doctor | head`).
 
-[Unreleased]: https://github.com/dividedby/sideload/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/dividedby/sideload/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/dividedby/sideload/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/dividedby/sideload/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/dividedby/sideload/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/dividedby/sideload/compare/v0.8.0...v0.9.0
