@@ -202,8 +202,13 @@ refresh run must log a new `run` line with `ok` in `~/.sideload/logs/refresh.jso
 the runs the timers would do anyway: `refresh --auto` renews only what is due, and `status --notify --check-updates` posts a
 notification only for what newly crossed a threshold or a new upstream version (the same as its 09:00 run), with its update
 check kept to its 6 hour cadence. If an agent's job state is `spawn failed` or its exit reason matches `CODESIGNING`, the
-script kickstarts it once more, then reloads it once (`launchctl bootout`, then `launchctl bootstrap` from the plist launchd
-reports for it, then `kickstart`; it never writes or changes the plist) and exits non-zero if the agent still did not start.
+script kickstarts it once more, then reloads it once (`launchctl bootout`, a wait of up to 10 s for launchd to finish
+unloading it, `launchctl bootstrap` from the plist launchd reports for it, then `kickstart`; it never writes or changes the
+plist) and exits non-zero if the agent still did not start. A job that is already running (a timed run that began meanwhile) is
+the run it waits for: it is never kicked again or booted out. If the bootstrap fails, the agent is left unloaded and
+auto-renew has stopped: the script says so loudly and prints the two commands that load and start it from the unchanged plist
+(`launchctl bootstrap gui/$(id -u) <plist>`, `launchctl kickstart gui/$(id -u)/<label>`). A job that never starts is given up on
+after 30 s, not 15 minutes.
 Last, it reads both agents from `launchctl print` (runs, job state, last exit code) and the last `run` line of the log (its
 time, `ok`, renewed and failed counts). A `spawn failed` job state or an `OS_REASON_CODESIGNING` exit reason still left at
 that point makes it exit non-zero with the fix (`launchctl kickstart`, then the `bootout` and `install` lines of

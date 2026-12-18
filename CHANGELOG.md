@@ -13,7 +13,9 @@ All notable changes to the `sideload` CLI and the menu bar app are documented he
   `launchctl kickstart`; only `--check` showed it. The refresh run is a normal `refresh --auto`, which renews only what is
   due; the status run is a normal `status --notify --check-updates`, which posts only what newly crossed a threshold or a new
   upstream version. If launchd cannot spawn the binary, the script kickstarts once more, then boots the agent out and in once
-  from the plist launchd reports (never writing or changing it), and exits non-zero if the agent still did not start.
+  from the plist launchd reports (never writing or changing it, waiting up to 10 s between the two, and never booting out a run
+  in progress, which it waits for instead), and exits non-zero if the agent still did not start. If the reload leaves the agent
+  unloaded it says so and prints the `launchctl bootstrap` and `kickstart` commands that load it.
   `--kick` is now the default and stays accepted; `--no-kick` skips all of it and keeps the note that the next timed runs are
   the first on the new binary. An agent that is not loaded is left alone (`--kick` used to stop before building
   when the refresh agent was not loaded). This drops the rule that the script never loads, unloads or reloads an agent, for

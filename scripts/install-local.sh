@@ -6,10 +6,10 @@
 # starts one run of each loaded launchd agent (refresh, then status) so the new binary is proven to spawn: the refresh run
 # is a normal `refresh --auto` that renews whatever is due, the status run a normal `status --notify --check-updates` that
 # posts only what newly crossed a threshold. If launchd cannot spawn the new binary (OS_REASON_CODESIGNING, seen after a
-# replaced CLI) it kickstarts once more, then boots the agent out and in once from the plist it reports. It never writes or
-# changes a plist and never loads an agent that was not loaded. --no-kick skips all of that. --check installs nothing and
-# only reads the agents' state and the last refresh run.
-set -euo pipefail
+# replaced CLI) it kickstarts once more, then boots the agent out and in once from the plist it reports (never a job that is
+# running: a run in progress is waited for). It never writes or changes a plist and never loads an agent that was not
+# loaded; if a reload leaves the agent unloaded it says so and prints the commands that load it. --no-kick skips all of
+# that. --check installs nothing and only reads the agents' state and the last refresh run.
 
 usage() {
   cat <<'EOF'
@@ -26,46 +26,6 @@ Usage: scripts/install-local.sh [--no-kick] [--allow-dirty]
 EOF
 }
 
-kick=true
-kick_given=false
-allow_dirty=false
-check_only=false
-while (($#)); do
-  case "$1" in
-  --kick)
-    kick=true
-    kick_given=true
-    ;;
-  --no-kick)
-    kick=false
-    kick_given=true
-    ;;
-  --allow-dirty) allow_dirty=true ;;
-  --check) check_only=true ;;
-  -h | --help)
-    usage
-    exit 0
-    ;;
-  *)
-    echo "install-local.sh: unknown option $1" >&2
-    usage >&2
-    exit 2
-    ;;
-  esac
-  shift
-done
-if $check_only && { $kick_given || $allow_dirty; }; then
-  echo "install-local.sh: --check takes no other flag" >&2
-  exit 2
-fi
-
-if [[ "$(uname -m)" != "arm64" ]]; then
-  echo "install-local.sh: Apple Silicon (arm64) only; got $(uname -m)" >&2
-  exit 1
-fi
-
-cd "$(dirname "$0")/.."
-
 # The agents and the app use the default home, whatever this shell's SIDELOAD_HOME says.
 home="$HOME/.sideload"
 cli="$HOME/.local/bin/sideload"
@@ -77,6 +37,10 @@ refresh_log="$home/logs/refresh.jsonl"
 # The refresh agent's StartInterval (RefreshAgent.swift).
 refresh_interval=1800
 kick_timeout=900
+# How long a kicked job may stay neither running nor finished before it counts as not started, and how long a bootout
+# may take before the bootstrap.
+kick_start_grace=30
+bootout_timeout=10
 
 log() { echo "install-local.sh: $*" >&2; }
 die() {
@@ -177,31 +141,48 @@ agent_spawn_failed() {
   [[ "$state" == "spawn failed" || "$reason" == *CODESIGNING* ]]
 }
 
-# Starts one run of agent $1 and waits for it to end. `kickstart` without -k, so a running one is never killed. Sets
-# kicked_at and kick_result: finished, timeout (still running after kick_timeout), or no_start (kickstart refused, or launchd
-# could not spawn the binary). The spawn check runs only while the job is not running, so a stale exit reason never reads as
-# a failure of a run in progress.
+# Starts one run of agent $1 and waits for it to end. `kickstart` without -k, so a running one is never killed: a job that
+# is already running (a timed run, or the run at load after a reload) is the run to wait for, and no second one is started.
+# Sets kicked_at, waited_for_run (it waited for a run already in progress) and kick_result: finished, timeout (still running
+# after kick_timeout), or no_start (kickstart refused, or launchd did not start the binary: a spawn failure shows within
+# seconds, so it never waits out kick_timeout). The spawn check runs only while the job is not running, so a stale exit
+# reason never reads as a failure of a run in progress.
 kick_once() {
-  local label="$1" before waited=0
+  local label="$1" name="${1##*.}" before waited=0 inflight=false seen_running=false
+  waited_for_run=false
   before="$(agent_field "$label" runs)"
-  # A job already running (a reload ran it at load) is waited for as the run to count.
-  if [[ "$before" =~ ^[0-9]+$ && "$(agent_field "$label" state)" == "running" ]]; then before=$((before - 1)); fi
   kick_result="timeout"
   kicked_at="$(date +%s)"
-  if ! launchctl kickstart "$domain/$label"; then
-    kick_result=no_start
-    return 0
+  if [[ "$(agent_field "$label" state)" == "running" ]]; then
+    inflight=true
+    waited_for_run=true
+    log "$name agent: a run is already in progress; waiting for it instead of starting another"
+  elif ! launchctl kickstart "$domain/$label"; then
+    if [[ "$(agent_field "$label" state)" == "running" ]]; then
+      inflight=true
+      waited_for_run=true
+      log "$name agent: a run started on its own; waiting for it"
+    else
+      kick_result="no_start"
+      return 0
+    fi
   fi
   while ((waited < kick_timeout)); do
     sleep 2
     waited=$((waited + 2))
-    if [[ "$(agent_field "$label" state)" != "running" ]]; then
+    if [[ "$(agent_field "$label" state)" == "running" ]]; then
+      seen_running=true
+    else
       if agent_spawn_failed "$label"; then
-        kick_result=no_start
+        kick_result="no_start"
         return 0
       fi
-      if [[ "$(agent_field "$label" runs)" != "$before" ]]; then
-        kick_result=finished
+      if $inflight || $seen_running || [[ "$(agent_field "$label" runs)" != "$before" ]]; then
+        kick_result="finished"
+        return 0
+      fi
+      if ((waited >= kick_start_grace)); then
+        kick_result="no_start"
         return 0
       fi
     fi
@@ -209,12 +190,45 @@ kick_once() {
   done
 }
 
+# Boots agent $1 out and in once, from the plist launchd reports for it (else the standard path); the plist is never
+# written or changed. Only called for a job that is not running. Waits (bounded) for the bootout to finish before the
+# bootstrap, since launchd can still be tearing the job down. Returns 1 when the reload failed; if the agent is then
+# unloaded it says so loudly, with the exact commands that load and start it from the unchanged plist.
+reload_agent() {
+  local label="$1" name="${1##*.}" plist waited=0 tries label_note=""
+  [[ "$label" != "$refresh_label" ]] || label_note="auto-renew has stopped"
+  plist="$(agent_field "$label" path)"
+  [[ -f "$plist" ]] || plist="$HOME/Library/LaunchAgents/$label.plist"
+  if [[ ! -f "$plist" ]]; then
+    log "$name agent: $plist not found, so it was not reloaded; re-create it with the install lines of: $cli $name --print-agent"
+    return 1
+  fi
+  log "$name agent: still not starting; reloading it once from $plist"
+  launchctl bootout "$domain/$label" || log "$name agent: bootout failed; trying bootstrap anyway"
+  while agent_loaded "$label" && ((waited < bootout_timeout)); do
+    sleep 1
+    waited=$((waited + 1))
+  done
+  for tries in 1 2 3; do
+    if launchctl bootstrap "$domain" "$plist"; then return 0; fi
+    ((tries == 3)) || sleep 2
+  done
+  if agent_loaded "$label"; then
+    log "$name agent: bootstrap failed; the agent is still loaded and did not start"
+  else
+    log "$name agent: bootstrap failed and the agent is now UNLOADED: it will not run again until it is loaded${label_note:+ ($label_note)}"
+  fi
+  log "  Load and start it now: launchctl bootstrap $domain $plist"
+  log "                         launchctl kickstart $domain/$label"
+  return 1
+}
+
 # Starts one run of agent $1 and proves launchd can spawn the new binary. If it cannot (README "Updating the installed
-# build"), kickstarts once more, then reloads the agent once (bootout, then bootstrap from the plist launchd reports for
-# it, else the standard one; the plist is never written or changed) and kickstarts again. Returns 1 when the agent never
-# started; otherwise kick_result is finished or timeout.
+# build"), kickstarts once more, then reloads the agent once (reload_agent) and kickstarts again. A running job is never
+# kicked again or booted out: it is the run to wait for. Returns 1 when the agent never started; otherwise kick_result is
+# finished or timeout.
 restart_agent() {
-  local label="$1" name="${1##*.}" plist how="on the first kickstart"
+  local label="$1" name="${1##*.}" how="on the first kickstart"
   log "starting one $name agent run"
   kick_once "$label"
   if [[ "$kick_result" == "no_start" ]]; then
@@ -223,25 +237,20 @@ restart_agent() {
     kick_once "$label"
   fi
   if [[ "$kick_result" == "no_start" ]]; then
-    plist="$(agent_field "$label" path)"
-    [[ -f "$plist" ]] || plist="$HOME/Library/LaunchAgents/$label.plist"
-    log "$name agent: still not starting; reloading it once from $plist"
-    if [[ ! -f "$plist" ]]; then
-      log "$name agent: $plist not found; run the bootout and install lines of: $cli $name --print-agent"
-      return 1
+    if [[ "$(agent_field "$label" state)" == "running" ]]; then
+      how="as a run already in progress"
+      kick_once "$label"
+    else
+      reload_agent "$label" || return 1
+      how="after reloading the agent"
+      kick_once "$label"
     fi
-    launchctl bootout "$domain/$label" || log "$name agent: bootout failed; trying bootstrap anyway"
-    if ! launchctl bootstrap "$domain" "$plist"; then
-      log "$name agent: bootstrap failed; run the install lines of: $cli $name --print-agent"
-      return 1
-    fi
-    how="after reloading the agent"
-    kick_once "$label"
   fi
   if [[ "$kick_result" == "no_start" ]]; then
     log "$name agent: did not start, even after a reload; see launchd-$name.err and launchctl print $domain/$label"
     return 1
   fi
+  ! $waited_for_run || how="as a run that was already in progress"
   log "$name agent: started $how"
 }
 
@@ -319,8 +328,50 @@ restart_agents() {
   fi
 }
 
-# Sourced (to exercise the functions above), not run: definitions only.
+# Sourced (to exercise the functions above), not run: everything above is definitions only, nothing runs or exits.
 [[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
+
+set -euo pipefail
+
+kick=true
+kick_given=false
+allow_dirty=false
+check_only=false
+while (($#)); do
+  case "$1" in
+  --kick)
+    kick=true
+    kick_given=true
+    ;;
+  --no-kick)
+    kick=false
+    kick_given=true
+    ;;
+  --allow-dirty) allow_dirty=true ;;
+  --check) check_only=true ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  *)
+    echo "install-local.sh: unknown option $1" >&2
+    usage >&2
+    exit 2
+    ;;
+  esac
+  shift
+done
+if $check_only && { $kick_given || $allow_dirty; }; then
+  echo "install-local.sh: --check takes no other flag" >&2
+  exit 2
+fi
+
+if [[ "$(uname -m)" != "arm64" ]]; then
+  echo "install-local.sh: Apple Silicon (arm64) only; got $(uname -m)" >&2
+  exit 1
+fi
+
+cd "$(dirname "$0")/.."
 
 if $check_only; then
   report_agents
