@@ -85,6 +85,14 @@ run_summary() {
   echo "${epoch:+at $(local_time "$epoch"): }ok $(line_field "$1" ok), renewed $(line_field "$1" renewed), failed $(line_field "$1" failed)"
 }
 
+# The plist launchd reports for agent $1, else the standard path. Only read, never written.
+agent_plist() {
+  local plist
+  plist="$(agent_field "$1" path)"
+  [[ -f "$plist" ]] || plist="$HOME/Library/LaunchAgents/$1.plist"
+  echo "$plist"
+}
+
 # Prints both agents' state and the last refresh run; returns 1 when launchd could not start an agent.
 report_agents() {
   local label name runs state code reason program line agents_ok=true
@@ -102,7 +110,7 @@ report_agents() {
     if [[ "$state" == "spawn failed" || "$reason" == *CODESIGNING* ]]; then
       agents_ok=false
       log "  launchd could not start the new binary. Run: launchctl kickstart $domain/$label"
-      log "  If that fails too: run its bootout line, then its install lines, from ~/.local/bin/sideload $name --print-agent"
+      log "  If that fails too: launchctl bootout $domain/$label, then launchctl bootstrap $domain $(agent_plist "$label"), then launchctl kickstart $domain/$label"
     fi
     program="$(agent_field "$label" program)"
     if [[ -n "$program" && "$program" != "$cli" ]]; then
@@ -193,16 +201,17 @@ kick_once() {
 # Boots agent $1 out and in once, from the plist launchd reports for it (else the standard path); the plist is never
 # written or changed. Only called for a job that is not running. Waits (bounded) for the bootout to finish before the
 # bootstrap, since launchd can still be tearing the job down. Returns 1 when the reload failed; if the agent is then
-# unloaded it says so loudly, with the exact commands that load and start it from the unchanged plist.
+# unloaded it says so loudly, with the exact commands that load and start it from the unchanged plist. Returns 2, having
+# changed nothing, when the job is running after all (a timed run began): the caller waits for that run instead.
 reload_agent() {
   local label="$1" name="${1##*.}" plist waited=0 tries label_note=""
   [[ "$label" != "$refresh_label" ]] || label_note="auto-renew has stopped"
-  plist="$(agent_field "$label" path)"
-  [[ -f "$plist" ]] || plist="$HOME/Library/LaunchAgents/$label.plist"
+  plist="$(agent_plist "$label")"
   if [[ ! -f "$plist" ]]; then
     log "$name agent: $plist not found, so it was not reloaded; re-create it with the install lines of: $cli $name --print-agent"
     return 1
   fi
+  [[ "$(agent_field "$label" state)" != "running" ]] || return 2
   log "$name agent: still not starting; reloading it once from $plist"
   launchctl bootout "$domain/$label" || log "$name agent: bootout failed; trying bootstrap anyway"
   while agent_loaded "$label" && ((waited < bootout_timeout)); do
@@ -214,7 +223,7 @@ reload_agent() {
     ((tries == 3)) || sleep 2
   done
   if agent_loaded "$label"; then
-    log "$name agent: bootstrap failed; the agent is still loaded and did not start"
+    log "$name agent: bootstrap failed; after waiting up to $bootout_timeout s for the bootout the agent is still loaded, and it did not start"
   else
     log "$name agent: bootstrap failed and the agent is now UNLOADED: it will not run again until it is loaded${label_note:+ ($label_note)}"
   fi
@@ -228,7 +237,7 @@ reload_agent() {
 # kicked again or booted out: it is the run to wait for. Returns 1 when the agent never started; otherwise kick_result is
 # finished or timeout.
 restart_agent() {
-  local label="$1" name="${1##*.}" how="on the first kickstart"
+  local label="$1" name="${1##*.}" how="on the first kickstart" reloaded=false rc=0
   log "starting one $name agent run"
   kick_once "$label"
   if [[ "$kick_result" == "no_start" ]]; then
@@ -237,17 +246,23 @@ restart_agent() {
     kick_once "$label"
   fi
   if [[ "$kick_result" == "no_start" ]]; then
-    if [[ "$(agent_field "$label" state)" == "running" ]]; then
-      how="as a run already in progress"
-      kick_once "$label"
-    else
-      reload_agent "$label" || return 1
+    reload_agent "$label" || rc=$?
+    case "$rc" in
+    0)
+      reloaded=true
       how="after reloading the agent"
-      kick_once "$label"
-    fi
+      ;;
+    2) log "$name agent: a run is in progress; waiting for it instead of reloading" ;;
+    *) return 1 ;;
+    esac
+    kick_once "$label"
   fi
   if [[ "$kick_result" == "no_start" ]]; then
-    log "$name agent: did not start, even after a reload; see launchd-$name.err and launchctl print $domain/$label"
+    if $reloaded; then
+      log "$name agent: did not start, even after a reload; see launchd-$name.err and launchctl print $domain/$label"
+    else
+      log "$name agent: the run in progress did not start cleanly and the agent was not reloaded; see launchd-$name.err and launchctl print $domain/$label"
+    fi
     return 1
   fi
   ! $waited_for_run || how="as a run that was already in progress"

@@ -211,8 +211,8 @@ auto-renew has stopped: the script says so loudly and prints the two commands th
 after 30 s, not 15 minutes.
 Last, it reads both agents from `launchctl print` (runs, job state, last exit code) and the last `run` line of the log (its
 time, `ok`, renewed and failed counts). A `spawn failed` job state or an `OS_REASON_CODESIGNING` exit reason still left at
-that point makes it exit non-zero with the fix (`launchctl kickstart`, then the `bootout` and `install` lines of
-`--print-agent` if that fails). An agent that is not loaded is left alone (the script says so); it never loads one.
+that point makes it exit non-zero with the fix (`launchctl kickstart`; if that fails, `launchctl bootout`, `launchctl bootstrap`
+from the agent's plist, then `kickstart`; the same text `--check` prints). An agent that is not loaded is left alone (the script says so); it never loads one.
 
 - `--no-kick` installs without starting the agents. Their next timed runs, the refresh agent's (from the last `run` line's time,
   or every 30 minutes when the log has none) and the status agent's daily 9:00 AM, are the first on the new binary: the
