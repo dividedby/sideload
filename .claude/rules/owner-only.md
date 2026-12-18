@@ -28,7 +28,9 @@ prepares and explains it.
   signs and installs an older, already approved build over the installed app, and `sign --version` is owner-run like `sign`), and agents never click them, never run the built app and never drive it
   (no computer-use clicks, no UI scripting), exactly as for the commands behind them.
 - `scripts/install-local.sh` (it replaces the installed CLI the launchd agents run and the menu bar app, and restarts the app;
-  `--kick` starts a `refresh --auto` run on the real devices). Its `--check` only reads the agents' state and the log, so an
+  by default it then starts one run of each loaded agent, a `refresh --auto` run on the real devices and a
+  `status --notify --check-updates` run, and if launchd cannot spawn the new binary it kickstarts again and boots the agent
+  out and in once (owner decision 2026-12-17); `--no-kick` skips that). Its `--check` only reads the agents' state and the log, so an
   agent may run that.
 - `clean --yes` (it deletes app-data backups past 14 days, downloaded IPAs no longer needed and stale build output under `builds/`: signed builds the ledger shows installed and past 14 days, orphans, the `carrier-dd` and `canary` caches; `--yes` is the owner's). `clean` without `--yes` is a preview that deletes
   nothing and prints counts only; agents may run it. It takes `.op.lock`, so a busy lock is `OPERATION_IN_PROGRESS`.

@@ -194,20 +194,33 @@ operation holds `~/.sideload/.op.lock` or the refresh agent is running, so a Ren
 that before the build and again before replacing each piece. Then it does a release build (Apple Silicon only) and builds the
 app with `scripts/make-app.sh`, copies the new CLI beside the old one and renames it into place (a new file, never a copy over the
 old one, and no moment without a binary), checks the copy matches the build and that `sideload status` answers `ok`, copies
-the new app beside the old one, quits the running app, renames the new one into place and opens it. Last, it reads both agents from `launchctl print` (runs, job state, last exit
-code) and the last `run` line of `~/.sideload/logs/refresh.jsonl` (its time, `ok`, renewed and failed counts), and,
-without `--kick` and with the refresh agent loaded, says when the next timed refresh run, the first on the new binary, is
-due (from that line's time, or every 30 minutes when the log has none). A `spawn failed` job state or an `OS_REASON_CODESIGNING` exit reason makes it exit non-zero with the fix
-(`launchctl kickstart`, then the `bootout` and `install` lines of `--print-agent` if that fails).
+the new app beside the old one, quits the running app, renames the new one into place and opens it. Then it starts one run
+of each loaded agent, the refresh agent and then the status agent (`launchctl kickstart`, without `-k`, so a running one is never
+killed), because macOS has twice refused to spawn the refresh agent's next run on a replaced binary (job state `spawn failed`,
+exit reason `OS_REASON_CODESIGNING`) and the timer then stops renewing silently. It waits up to 15 minutes for each run: the
+refresh run must log a new `run` line with `ok` in `~/.sideload/logs/refresh.jsonl`, and the status run must exit 0. Both are
+the runs the timers would do anyway: `refresh --auto` renews only what is due, and `status --notify --check-updates` posts a
+notification only for what newly crossed a threshold or a new upstream version (the same as its 09:00 run), with its update
+check kept to its 6 hour cadence. If an agent's job state is `spawn failed` or its exit reason matches `CODESIGNING`, the
+script kickstarts it once more, then reloads it once (`launchctl bootout`, a wait of up to 10 s for launchd to finish
+unloading it, `launchctl bootstrap` from the plist launchd reports for it, then `kickstart`; it never writes or changes the
+plist) and exits non-zero if the agent still did not start. A job that is already running (a timed run that began meanwhile) is
+the run it waits for: it is never kicked again or booted out. If the bootstrap fails, the agent is left unloaded and
+auto-renew has stopped: the script says so loudly and prints the two commands that load and start it from the unchanged plist
+(`launchctl bootstrap gui/$(id -u) <plist>`, `launchctl kickstart gui/$(id -u)/<label>`). A job that never starts is given up on
+after 30 s, not 15 minutes.
+Last, it reads both agents from `launchctl print` (runs, job state, last exit code) and the last `run` line of the log (its
+time, `ok`, renewed and failed counts). A `spawn failed` job state or an `OS_REASON_CODESIGNING` exit reason still left at
+that point makes it exit non-zero with the fix (`launchctl kickstart`; if that fails, `launchctl bootout`, `launchctl bootstrap`
+from the agent's plist, then `kickstart`; the same text `--check` prints). An agent that is not loaded is left alone (the script says so); it never loads one.
 
-- `--kick` also starts one refresh agent run now (`launchctl kickstart`, without `-k`, so a running one is never killed),
-  waits up to 15 minutes for it and says whether it logged a new `run` line with `ok`; it exits non-zero if not. It needs the refresh agent
-  loaded and stops before building otherwise. That run is a normal `refresh --auto`: it renews whatever is due on the
-  devices with auto-renew on.
+- `--no-kick` installs without starting the agents. Their next timed runs, the refresh agent's (from the last `run` line's time,
+  or every 30 minutes when the log has none) and the status agent's daily 9:00 AM, are the first on the new binary: the
+  script says when, and then run `scripts/install-local.sh --check`.
+- `--kick` is the default and is still accepted.
 - `--check` installs nothing: it prints the agents' state and the last refresh run, for checking after the next timed run.
 
-It never loads, unloads or reloads an agent; setting them up the first time stays the steps below. Cutting a release (the
-version and the changelog) is separate.
+Cutting a release (the version and the changelog) is separate.
 
 ## Commands
 
@@ -275,7 +288,7 @@ each renewal attempt, and for an install it gives up on).
 To pause, `touch ~/.sideload/refresh.disabled` (every run skips with `KILL_SWITCH`; `rm` the file to resume). To remove the
 agent, `launchctl bootout gui/$(id -u)/io.github.dividedby.sideload.refresh` and delete the plist; to take a device
 out, `device auto-refresh --alias iphone --off --yes` (or "Turn auto-renew off…" on its card). After a new release build, `rm` the old binary, then copy the
-new one in (copying over a signed binary in place can get it killed by macOS; `scripts/install-local.sh` renames a new file into place instead); the agent needs no reload. The menu bar app shows "Auto-renew off" under the rows of a device that has it off, and "Auto-renew: on|off" with its toggle on every card.
+new one in (copying over a signed binary in place can get it killed by macOS; `scripts/install-local.sh` renames a new file into place instead); `scripts/install-local.sh` then also starts the agent once and restarts it if macOS refuses to spawn the new binary; after a by-hand copy, run `scripts/install-local.sh --check` and, if it reports `spawn failed`, the `launchctl kickstart` it prints. The menu bar app shows "Auto-renew off" under the rows of a device that has it off, and "Auto-renew: on|off" with its toggle on every card.
 
 ## Turning on expiry notifications
 
@@ -301,7 +314,7 @@ this existed, reload it once: re-run `~/.local/bin/sideload status --print-agent
 4. Check `~/.sideload/logs/launchd-status.err` (normally empty). If nothing is due, no notification appears; to see what
    it would announce, run `~/.local/bin/sideload status` and look at `items`, `installs` and `pendingRestores`.
 
-To remove it, `launchctl bootout gui/$(id -u)/io.github.dividedby.sideload.status` and delete the plist. macOS must allow
+`scripts/install-local.sh` starts this agent once after it replaces the CLI (a run with nothing newly due posts nothing; `--no-kick` skips it), so a refused spawn shows at install time, not at the next 9:00 AM. To remove it, `launchctl bootout gui/$(id -u)/io.github.dividedby.sideload.status` and delete the plist. macOS must allow
 notifications from Script Editor (`osascript`), the same permission auto-refresh's notices use.
 
 ## Approving download sources

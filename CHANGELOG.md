@@ -5,6 +5,22 @@ All notable changes to the `sideload` CLI and the menu bar app are documented he
 
 ## [Unreleased]
 
+### Changed
+
+- `scripts/install-local.sh` now starts one run of each loaded launchd agent after it replaces the CLI, refresh first and then
+  status, and confirms it started. Twice (2026-11-01 and 2026-12-17) macOS refused to spawn the refresh agent's next run on
+  the replaced binary (job state `spawn failed`, exit reason `OS_REASON_CODESIGNING`) and auto-renewal stopped until a
+  `launchctl kickstart`; only `--check` showed it. The refresh run is a normal `refresh --auto`, which renews only what is
+  due; the status run is a normal `status --notify --check-updates`, which posts only what newly crossed a threshold or a new
+  upstream version. If launchd cannot spawn the binary, the script kickstarts once more, then boots the agent out and in once
+  from the plist launchd reports (never writing or changing it, waiting up to 10 s between the two, and never booting out a run
+  in progress, which it waits for instead), and exits non-zero if the agent still did not start. If the reload leaves the agent
+  unloaded it says so and prints the `launchctl bootstrap` and `kickstart` commands that load it.
+  `--kick` is now the default and stays accepted; `--no-kick` skips all of it and keeps the note that the next timed runs are
+  the first on the new binary. An agent that is not loaded is left alone (`--kick` used to stop before building
+  when the refresh agent was not loaded). This drops the rule that the script never loads, unloads or reloads an agent, for
+  this one purpose. Not yet run on a real Mac; the control flow was exercised against a fake `launchctl`.
+
 ### Fixed
 
 - Menu bar app: the "Open at login" switch was off and disabled, with the note "Not available here: macOS does not know
