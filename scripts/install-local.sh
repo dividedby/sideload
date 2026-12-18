@@ -2,29 +2,44 @@
 # Builds sideload from this checkout and installs it for the owner (README "Updating the installed build"): the CLI at
 # ~/.local/bin/sideload, which the launchd agents run, and the menu bar app at ~/Applications/SideloadMenu.app.
 #
-# Owner-run: agents never run it (it replaces the installed build and restarts the menu bar app). It never loads,
-# unloads or reloads a launchd agent. --kick starts one run of the refresh agent now, a normal `refresh --auto` that
-# renews whatever is due. --check installs nothing and only reads the agents' state and the last refresh run.
+# Owner-run: agents never run it (it replaces the installed build and restarts the menu bar app). After the replace it
+# starts one run of each loaded launchd agent (refresh, then status) so the new binary is proven to spawn: the refresh run
+# is a normal `refresh --auto` that renews whatever is due, the status run a normal `status --notify --check-updates` that
+# posts only what newly crossed a threshold. If launchd cannot spawn the new binary (OS_REASON_CODESIGNING, seen after a
+# replaced CLI) it kickstarts once more, then boots the agent out and in once from the plist it reports. It never writes or
+# changes a plist and never loads an agent that was not loaded. --no-kick skips all of that. --check installs nothing and
+# only reads the agents' state and the last refresh run.
 set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: scripts/install-local.sh [--kick] [--allow-dirty]
+Usage: scripts/install-local.sh [--no-kick] [--allow-dirty]
        scripts/install-local.sh --check
 
-  (no flags)     build from a clean main, install the CLI and the menu bar app, show the agents' state
-  --kick         also start one refresh agent run now and wait for it (it renews whatever is due)
+  (no flags)     build from a clean main, install the CLI and the menu bar app, start one run of each loaded
+                 agent (refresh renews whatever is due; status posts only what is newly due), restarting an
+                 agent launchd cannot spawn, and show the agents' state
+  --no-kick      do not start the agents; their next timed runs are the first on the new binary
+  --kick         the default, accepted as before
   --allow-dirty  install from another branch or uncommitted changes
   --check        install nothing: show the agents' state and the last refresh run
 EOF
 }
 
-kick=false
+kick=true
+kick_given=false
 allow_dirty=false
 check_only=false
 while (($#)); do
   case "$1" in
-  --kick) kick=true ;;
+  --kick)
+    kick=true
+    kick_given=true
+    ;;
+  --no-kick)
+    kick=false
+    kick_given=true
+    ;;
   --allow-dirty) allow_dirty=true ;;
   --check) check_only=true ;;
   -h | --help)
@@ -39,7 +54,7 @@ while (($#)); do
   esac
   shift
 done
-if $check_only && { $kick || $allow_dirty; }; then
+if $check_only && { $kick_given || $allow_dirty; }; then
   echo "install-local.sh: --check takes no other flag" >&2
   exit 2
 fi
@@ -154,6 +169,159 @@ ensure_idle() {
   fi
 }
 
+# True when launchd could not start the agent's binary: job state "spawn failed" or a code-signing exit reason.
+agent_spawn_failed() {
+  local state reason
+  state="$(agent_field "$1" "job state")"
+  reason="$(agent_field "$1" "last exit reason")"
+  [[ "$state" == "spawn failed" || "$reason" == *CODESIGNING* ]]
+}
+
+# Starts one run of agent $1 and waits for it to end. `kickstart` without -k, so a running one is never killed. Sets
+# kicked_at and kick_result: finished, timeout (still running after kick_timeout), or no_start (kickstart refused, or launchd
+# could not spawn the binary). The spawn check runs only while the job is not running, so a stale exit reason never reads as
+# a failure of a run in progress.
+kick_once() {
+  local label="$1" before waited=0
+  before="$(agent_field "$label" runs)"
+  # A job already running (a reload ran it at load) is waited for as the run to count.
+  if [[ "$before" =~ ^[0-9]+$ && "$(agent_field "$label" state)" == "running" ]]; then before=$((before - 1)); fi
+  kick_result="timeout"
+  kicked_at="$(date +%s)"
+  if ! launchctl kickstart "$domain/$label"; then
+    kick_result=no_start
+    return 0
+  fi
+  while ((waited < kick_timeout)); do
+    sleep 2
+    waited=$((waited + 2))
+    if [[ "$(agent_field "$label" state)" != "running" ]]; then
+      if agent_spawn_failed "$label"; then
+        kick_result=no_start
+        return 0
+      fi
+      if [[ "$(agent_field "$label" runs)" != "$before" ]]; then
+        kick_result=finished
+        return 0
+      fi
+    fi
+    if ((waited % 60 == 0)); then log "still running ($((waited / 60)) min)"; fi
+  done
+}
+
+# Starts one run of agent $1 and proves launchd can spawn the new binary. If it cannot (README "Updating the installed
+# build"), kickstarts once more, then reloads the agent once (bootout, then bootstrap from the plist launchd reports for
+# it, else the standard one; the plist is never written or changed) and kickstarts again. Returns 1 when the agent never
+# started; otherwise kick_result is finished or timeout.
+restart_agent() {
+  local label="$1" name="${1##*.}" plist how="on the first kickstart"
+  log "starting one $name agent run"
+  kick_once "$label"
+  if [[ "$kick_result" == "no_start" ]]; then
+    log "$name agent: launchd could not start the new binary; kickstarting once more"
+    how="on the second kickstart"
+    kick_once "$label"
+  fi
+  if [[ "$kick_result" == "no_start" ]]; then
+    plist="$(agent_field "$label" path)"
+    [[ -f "$plist" ]] || plist="$HOME/Library/LaunchAgents/$label.plist"
+    log "$name agent: still not starting; reloading it once from $plist"
+    if [[ ! -f "$plist" ]]; then
+      log "$name agent: $plist not found; run the bootout and install lines of: $cli $name --print-agent"
+      return 1
+    fi
+    launchctl bootout "$domain/$label" || log "$name agent: bootout failed; trying bootstrap anyway"
+    if ! launchctl bootstrap "$domain" "$plist"; then
+      log "$name agent: bootstrap failed; run the install lines of: $cli $name --print-agent"
+      return 1
+    fi
+    how="after reloading the agent"
+    kick_once "$label"
+  fi
+  if [[ "$kick_result" == "no_start" ]]; then
+    log "$name agent: did not start, even after a reload; see launchd-$name.err and launchctl print $domain/$label"
+    return 1
+  fi
+  log "$name agent: started $how"
+}
+
+# The first timed run of each loaded agent is the first on the new binary (--no-kick). Sets next_note.
+note_next_runs() {
+  local epoch next now notes=()
+  if agent_loaded "$refresh_label"; then
+    epoch="$(line_epoch "$(last_run_line)")"
+    if [[ -n "$epoch" ]]; then
+      next=$((epoch + refresh_interval))
+      now="$(date +%s)"
+      while ((next < now)); do next=$((next + refresh_interval)); done
+      notes+=("the next timed refresh run, about $(local_time "$next"), is the first on the new binary")
+    else
+      notes+=("the next timed refresh run (every $((refresh_interval / 60)) min) is the first on the new binary")
+    fi
+  fi
+  if agent_loaded "$status_label"; then
+    notes+=("the status agent's next run (daily at 9:00 AM) is the first on the new binary")
+  fi
+  next_note=""
+  if ((${#notes[@]})); then
+    next_note="${notes[0]}"
+    [[ -z "${notes[1]:-}" ]] || next_note+="; ${notes[1]}"
+  fi
+}
+
+# After the CLI and app are in place: one run of each loaded agent, or (--no-kick) a note on when the first timed runs are.
+# Both agents run `--auto`/`--notify` as their timers would, so nothing happens that the next timer would not do within
+# 30 min (refresh) or a day (status; it posts only what newly crossed a threshold, and its update check keeps its 6 hour
+# cadence). An agent that is not loaded is left alone; report_agents says so. Sets next_note and kick_ok.
+restart_agents() {
+  local line epoch code
+  next_note=""
+  kick_ok=true
+  if ! $kick; then
+    note_next_runs
+    return 0
+  fi
+  if agent_loaded "$refresh_label"; then
+    log "the refresh run renews whatever is due"
+    if ! restart_agent "$refresh_label"; then
+      kick_ok=false
+    elif [[ "$kick_result" == "timeout" ]]; then
+      log "the run has not finished after $((kick_timeout / 60)) min; check later with scripts/install-local.sh --check"
+    else
+      line="$(last_run_line)"
+      epoch="$(line_epoch "$line")"
+      if [[ -z "$epoch" ]] || ((epoch < kicked_at - 5)); then
+        kick_ok=false
+        log "the kicked run logged no run line (the newest is older); see ~/.sideload/logs/refresh.jsonl and launchd-refresh.err"
+      elif [[ "$(line_field "$line" ok)" == "true" ]]; then
+        log "kicked run finished: $(run_summary "$line")"
+      else
+        kick_ok=false
+        log "kicked run did not log ok: ${line:+$(run_summary "$line")}; see ~/.sideload/logs/refresh.jsonl and launchd-refresh.err"
+      fi
+    fi
+  fi
+  if agent_loaded "$status_label"; then
+    log "the status run posts a notification only for what newly crossed a threshold or a new upstream version"
+    if ! restart_agent "$status_label"; then
+      kick_ok=false
+    elif [[ "$kick_result" == "timeout" ]]; then
+      log "the run has not finished after $((kick_timeout / 60)) min; check later with scripts/install-local.sh --check"
+    else
+      code="$(agent_field "$status_label" "last exit code")"
+      if [[ "$code" == "0" ]]; then
+        log "kicked status run finished: exit code 0"
+      else
+        kick_ok=false
+        log "kicked status run exited ${code:-?}; see ~/.sideload/logs/launchd-status.err"
+      fi
+    fi
+  fi
+}
+
+# Sourced (to exercise the functions above), not run: definitions only.
+[[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
+
 if $check_only; then
   report_agents
   exit $?
@@ -169,9 +337,6 @@ fi
 commit="$(git rev-parse --short HEAD)"
 dirty=""
 [[ -z "$tree_changes" ]] || dirty=" (with uncommitted changes)"
-if $kick && ! agent_loaded "$refresh_label"; then
-  die "--kick: the refresh agent is not loaded (README \"Turning on auto-refresh\")"
-fi
 ensure_idle
 
 log "building $commit on $branch$dirty (release, arm64)"
@@ -212,54 +377,7 @@ mv "$staged" "$app_dest"
 trap - EXIT
 open "$app_dest"
 
-next_note=""
-kick_ok=true
-if $kick; then
-  before="$(agent_field "$refresh_label" runs)"
-  kicked_at="$(date +%s)"
-  log "starting one refresh agent run (it renews whatever is due)"
-  waited=0
-  finished=false
-  if ! launchctl kickstart "$domain/$refresh_label"; then
-    kick_ok=false
-    waited=$kick_timeout
-    log "launchctl kickstart failed; see the agent state below"
-  fi
-  while ((waited < kick_timeout)); do
-    sleep 2
-    waited=$((waited + 2))
-    if [[ "$(agent_field "$refresh_label" runs)" != "$before" && "$(agent_field "$refresh_label" state)" != "running" ]]; then
-      finished=true
-      break
-    fi
-    if ((waited % 60 == 0)); then log "still running ($((waited / 60)) min)"; fi
-  done
-  if ! $finished; then
-    $kick_ok && log "the run has not finished after $((kick_timeout / 60)) min; check later with scripts/install-local.sh --check"
-  else
-    line="$(last_run_line)"
-    epoch="$(line_epoch "$line")"
-    if [[ -z "$epoch" ]] || ((epoch < kicked_at - 5)); then
-      kick_ok=false
-      log "the kicked run logged no run line (the newest is older); see ~/.sideload/logs/refresh.jsonl and launchd-refresh.err"
-    elif [[ "$(line_field "$line" ok)" == "true" ]]; then
-      log "kicked run finished: $(run_summary "$line")"
-    else
-      kick_ok=false
-      log "kicked run did not log ok: ${line:+$(run_summary "$line")}; see ~/.sideload/logs/refresh.jsonl and launchd-refresh.err"
-    fi
-  fi
-elif agent_loaded "$refresh_label"; then
-  epoch="$(line_epoch "$(last_run_line)")"
-  if [[ -n "$epoch" ]]; then
-    next=$((epoch + refresh_interval))
-    now="$(date +%s)"
-    while ((next < now)); do next=$((next + refresh_interval)); done
-    next_note="the next timed refresh run, about $(local_time "$next"), is the first on the new binary"
-  else
-    next_note="the next timed refresh run (every $((refresh_interval / 60)) min) is the first on the new binary"
-  fi
-fi
+restart_agents
 
 log "installed $commit$dirty: $cli and $app_dest"
 agents_ok=true
